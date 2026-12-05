@@ -1,0 +1,22 @@
+name: Verify private chart actual production
+on:
+  push:
+    branches: [verify-private-owner-production]
+permissions:
+  contents: read
+jobs:
+  production-probe:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 6
+    env:
+      EXPECT_SITE: '0'
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '22'
+      - if: env.EXPECT_SITE == '1'
+        run: npm install --no-save --ignore-scripts --no-audit --no-fund playwright@1.51.1 && npx playwright install --with-deps chromium
+      - run: node tests/private-chart-production-live.mjs
