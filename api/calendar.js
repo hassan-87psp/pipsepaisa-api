@@ -752,6 +752,29 @@ const OFFICIAL_SCHEDULE_BACKUP=[
  ['2026-12-09T19:00:00.000Z','USD','FOMC Statement','US Federal Reserve','https://www.federalreserve.gov/newsevents/2026-december.htm'],
  ['2026-12-09T19:30:00.000Z','USD','FOMC Press Conference','US Federal Reserve','https://www.federalreserve.gov/newsevents/2026-december.htm']
 ];
+// Exact release-date value backup. Forecasts are a dated published market
+// preview, not a real-time consensus feed. Official previous values retain priority.
+const DEC_2026_VALUE_BACKUP=[
+ {date:'2026-12-09T19:00:00.000Z',title:'Federal Funds Rate',forecast:'4.25%',previous:'4.00%',previousSource:'https://www.federalreserve.gov/newsevents/pressreleases/monetary20261028a.htm'},
+ {date:'2026-12-10T13:30:00.000Z',title:'CPI m/m',forecast:'0.0%',previous:'0.4%',previousSource:'https://www.bls.gov/news.release/archives/cpi_11102026.htm'},
+ {date:'2026-12-10T13:30:00.000Z',title:'Core CPI m/m',forecast:'0.2%',previous:'0.3%',previousSource:'https://www.bls.gov/cpi/'},
+ {date:'2026-12-10T13:30:00.000Z',title:'Unemployment Claims',previous:'181K',previousSource:'https://www.dol.gov/index.php/newsroom/releases'}
+];
+function applyDatedValueBackup(events,now=Date.now()){
+ return events.map(e=>{
+  const match=DEC_2026_VALUE_BACKUP.find(x=>e.country==='USD'&&e.date===x.date&&String(e.title).toLowerCase()===x.title.toLowerCase());
+  if(!match)return e;
+  const row={...e};
+  if(!row.forecast&&match.forecast&&now<=Date.parse(row.date)){
+   row.forecast=match.forecast;row.forecastSource='https://flashfinanceusa.com/economic-calendar/?view=key';
+   row.forecastPublishedAt='2026-12-04';row.forecastKind='Published market preview (not live consensus)';
+  }
+  if(!row.previous&&match.previous){
+   row.previous=match.previous;row.previousSource=match.previousSource;row.previousKind='Prior published release';
+  }
+  return row;
+ });
+}
 function addOfficialScheduleBackup(events,now=Date.now()){
  const out=events.map(e=>({...e}));
  // Only supplement a missing week of high-impact coverage; full provider
@@ -801,7 +824,7 @@ module.exports=async function handler(req,res){
   'Finance-Calendar',ffRows.length?'ForexFactory':null,teRows.length?'TradingEconomics':null,'Official-BLS'
  ].filter(Boolean).join('-and-'));
  const providerEvents=applySecondaryCalendar(applyFFWeekly(addVerifiedFedEvents(cache.rows.filter(e=>Date.parse(e.date)>=now-30*DAY&&Date.parse(e.date)<=now+21*DAY).map(e=>({...e}))).map(alignTradingCalendarNames),ffRows),teRows);
- const events=addOfficialScheduleBackup(providerEvents,now);
+ const events=applyDatedValueBackup(addOfficialScheduleBackup(providerEvents,now),now);
  if(!events.length)return res.status(503).json({error:'Verified calendar sources temporarily unavailable',events:[],source:'Finance Calendar / Forex Factory'});
  if(events.some(e=>e.officialScheduleBackup))res.setHeader('X-Calendar-Source',[
   cache.rows.length?'Finance-Calendar':null,ffRows.length?'ForexFactory':null,teRows.length?'TradingEconomics':null,'Official-Central-Bank-Schedule','Official-BLS'
@@ -812,4 +835,4 @@ module.exports=async function handler(req,res){
  return res.status(200).json(verified);
 };
 // Export only pure helpers for local deterministic testing; no network requests during import.
-module.exports._test={addOfficialScheduleBackup,normalizeTE,applySecondaryCalendar,ffWeekStart,ffRowInWeek,parseFFWeekHTML,ffLocalToUTC,ffDatedWeekURL,normalize,normalizeFF,applyFFWeekly,applyPrimaryReleasedActuals,removeEmptyCpiPackages,stripPrematureActuals,sameFF,redundantGenericRate,releaseInstant,reportKind,reportDate,officialActual,sortUnique,addVerifiedFedEvents,addRecurringCompanions,nameEvent,alignTradingCalendarNames,formatRecordedValue};
+module.exports._test={applyDatedValueBackup,addOfficialScheduleBackup,normalizeTE,applySecondaryCalendar,ffWeekStart,ffRowInWeek,parseFFWeekHTML,ffLocalToUTC,ffDatedWeekURL,normalize,normalizeFF,applyFFWeekly,applyPrimaryReleasedActuals,removeEmptyCpiPackages,stripPrematureActuals,sameFF,redundantGenericRate,releaseInstant,reportKind,reportDate,officialActual,sortUnique,addVerifiedFedEvents,addRecurringCompanions,nameEvent,alignTradingCalendarNames,formatRecordedValue};
