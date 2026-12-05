@@ -5,6 +5,7 @@ on:
       - 'api/private-chart.js'
       - 'lib/private-chart-access.mjs'
       - 'tests/private-chart-access.test.cjs'
+      - 'tests/private-chart-browser.mjs'
       - 'supabase/private-chart-access.sql'
       - '.github/workflows/private-chart-access.yml'
   push:
@@ -13,6 +14,7 @@ on:
       - 'api/private-chart.js'
       - 'lib/private-chart-access.mjs'
       - 'tests/private-chart-access.test.cjs'
+      - 'tests/private-chart-browser.mjs'
       - 'supabase/private-chart-access.sql'
       - '.github/workflows/private-chart-access.yml'
 permissions:
@@ -20,7 +22,7 @@ permissions:
 jobs:
   private-chart:
     runs-on: ubuntu-24.04
-    timeout-minutes: 5
+    timeout-minutes: 12
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
@@ -29,3 +31,6 @@ jobs:
         with:
           node-version: '22'
       - run: node --test tests/private-chart-access.test.cjs
+      - run: npm install --no-save --ignore-scripts --no-audit --no-fund playwright@1.51.1
+      - run: npx playwright install --with-deps chromium
+      - run: node tests/private-chart-browser.mjs
