@@ -17,12 +17,12 @@ function buildHandler(fetchMock) {
 test('Calendar starts current-week and next-week FF requests without awaiting Finance Calendar',async()=>{
  const now=Date.now(),eventDate=new Date(now+2*3600000).toISOString();
  const calls=[];
- let finishFinance;
+ const finishFinance=[];
  const fetchMock=async url=>{
   const u=String(url);
   if(u.includes('financecalendar.com')){
    calls.push('finance');
-   return new Promise(resolve=>{finishFinance=resolve;});
+   return new Promise(resolve=>{finishFinance.push(resolve);});
   }
   if(u.includes('ff_calendar_thisweek.json')){
    calls.push('thisweek');
@@ -41,13 +41,13 @@ test('Calendar starts current-week and next-week FF requests without awaiting Fi
  const pending=handler({method:'GET'},res);
  try{
   await new Promise(resolve=>setImmediate(resolve));
-  assert.ok(calls.includes('finance'),'finance request started');
+  assert.equal(calls.filter(x=>x==='finance').length,2,'historical and upcoming finance requests started independently');
   assert.ok(calls.includes('thisweek'),'FF current week started before finance completed');
   assert.ok(calls.includes('nextweek'),'FF next week started before finance completed');
   assert.ok(calls.includes('dated-html'),'FF dated page attempted');
   assert.ok(calls.includes('snapshot'),'verified FF snapshot attempted');
  }finally{
-  if(finishFinance)finishFinance(mockResponse(200,{events:[{
+  for(const finish of finishFinance)finish(mockResponse(200,{events:[{
    release_at_utc:eventDate,country:'US',title:'ISM Manufacturing PMI',
    impact:'high',consensus:'54.7',prior:'54.5',status:'confirmed'
   }],total:1}));
@@ -67,4 +67,15 @@ test('Provider timeouts are below the website request deadline',()=>{
  assert.match(source,/timedFetch\(url,4200\)/);
  assert.match(source,/setTimeout\(\(\)=>controller\.abort\(\),8000\)/);
  assert.match(source,/await Promise\.any\(/);
+});
+
+test('Official schedule fallback contains both USD impact tiers and no invented figures',()=>{
+ const handler=buildHandler(()=>{throw Error('no network expected')});
+ const now=Date.parse('2026-12-05T18:16:00Z');
+ const rows=handler._test.addOfficialScheduleBackup([],now);
+ const usd=rows.filter(x=>x.country==='USD');
+ assert.equal(usd.filter(x=>x.impact==='High').length,7);
+ assert.equal(usd.filter(x=>x.impact==='Medium').length,6);
+ assert.ok(rows.every(x=>!x.forecast&&!x.previous&&!x.actual));
+ assert.equal(handler._test.addOfficialScheduleBackup(rows,now).length,rows.length);
 });
