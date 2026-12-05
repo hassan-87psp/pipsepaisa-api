@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 import {chromium} from 'playwright';
 import {renderWorkspace} from '../api/private-chart.js';
-import {createHandler} from '../lib/private-chart-access.mjs';
+import access from '../lib/private-chart-access.cjs';
+const {createHandler}=access;
 const nonce='fixture-owner-1234567890',origin='https://www.pipsepaisa.com';
 function response(){return{code:0,body:null,headers:{},setHeader(k,v){this.headers[k]=v},status(v){this.code=v;return this},json(v){this.body=v;return this},end(){return this}}}
 const handler=createHandler({authorize:async h=>h==='Bearer fixture.owner.token',workspace:renderWorkspace});
@@ -29,7 +30,12 @@ try{
  await f.locator('#history-status[data-state="available"]').waitFor({state:'attached',timeout:45000});
  await f.locator('.drawing-note').filter({hasText:'Cloud saved'}).waitFor({timeout:30000});
  await f.locator('[data-drawing="rectangle"]').click();const area=f.locator('#chart');
- await area.click({position:{x:180,y:130}});await area.click({position:{x:320,y:240}});
+ const overlay=f.locator('#chart canvas[aria-hidden="true"]');const empty=await overlay.evaluate(c=>c.toDataURL());
+ await area.click({position:{x:180,y:130}});const box=await area.boundingBox();await page.mouse.move(box.x+320,box.y+240);
+ await overlay.evaluate(c=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));
+ assert.notEqual(await overlay.evaluate(c=>c.toDataURL()),empty,'Live rectangle preview must draw before commit');
+ assert.equal(await page.evaluate(()=>window.fixtureRows.length),0);
+ await area.click({position:{x:320,y:240}});
  await page.waitForFunction(()=>window.fixtureRows.length===1);
  const before=(await page.evaluate(()=>window.fixtureRows))[0];
  const picker=f.locator('#draw-select');await picker.selectOption(before.id);
@@ -44,6 +50,10 @@ try{
  const count=await page.evaluate(()=>window.fixtureWrites);
  await drag(350,260,28,18);await page.waitForFunction(n=>window.fixtureWrites>n,count);
  const resized=(await page.evaluate(()=>window.fixtureRows))[0];assert.deepEqual(resized.points[0],moved.points[0]);assert.notDeepEqual(resized.points[1],moved.points[1]);
+ const sideCount=await page.evaluate(()=>window.fixtureWrites);await drag(378,214,20,0);await page.waitForFunction(n=>window.fixtureWrites>n,sideCount);
+ const sided=(await page.evaluate(()=>window.fixtureRows))[0];assert.deepEqual(sided.points[0],resized.points[0]);assert.equal(sided.points[1].price,resized.points[1].price);assert.notEqual(sided.points[1].time,resized.points[1].time);
+ await f.locator('#draw-magnet').click();assert.equal(await f.locator('#draw-magnet').getAttribute('aria-pressed'),'true');await f.locator('#draw-magnet').click();
+ await f.locator('#draw-stay').click();assert.equal(await f.locator('#draw-stay').getAttribute('aria-pressed'),'true');await f.locator('#draw-stay').click();
  await f.locator('#draw-text').fill('Support');await f.locator('#draw-text').blur();await f.locator('#draw-extend').selectOption('right');
  await page.waitForFunction(()=>window.fixtureRows[0]?.style?.text==='Support'&&window.fixtureRows[0]?.style?.extension==='right');
  const saved=await page.evaluate(()=>window.fixtureRows);
@@ -54,5 +64,5 @@ try{
  await f.locator('#record-mode').click();assert.equal(await f.locator('.catalogue-bar').isVisible(),false);
  assert.ok(await f.locator('.chart-credits').isVisible());
  assert.deepEqual(errors,[]);
- console.log('PASS protected workspace actual Gold history, sandbox port, rectangle body drag/corner resize and exact persisted coordinates, style, cross-timeframe retention, dark theme and recording mode');
+ console.log('PASS protected workspace actual Gold history, sandbox port, rectangle live preview/body drag/corner and side resize and exact persisted coordinates, style, cross-timeframe retention, dark theme and recording mode');
 }finally{await browser.close();}
