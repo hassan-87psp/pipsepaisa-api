@@ -51,10 +51,11 @@ try{
  assert.notDeepEqual(moved.points,before.points);
  assert.equal(moved.points[1].time-moved.points[0].time,before.points[1].time-before.points[0].time);
  assert.ok(Math.abs((moved.points[1].price-moved.points[0].price)-(before.points[1].price-before.points[0].price))<1e-7);
- const count=await page.evaluate(()=>window.fixtureWrites);
- await drag(350,260,28,18);await page.waitForFunction(n=>window.fixtureWrites>n,count);
+ const handles=async()=>{await f.locator('canvas[data-selection-handles]').waitFor({state:'attached'});await f.locator('canvas[data-selection-handles]').evaluate(()=>new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r))));return JSON.parse(await f.locator('canvas[data-selection-handles]').getAttribute('data-selection-handles'));};
+ const count=await page.evaluate(()=>window.fixtureWrites);const corner=(await handles())[1];
+ await drag(corner.x,corner.y,28,18);await page.waitForFunction(n=>window.fixtureWrites>n,count);
  const resized=(await page.evaluate(()=>window.fixtureRows))[0];assert.deepEqual(resized.points[0],moved.points[0]);assert.notDeepEqual(resized.points[1],moved.points[1]);
- const sideCount=await page.evaluate(()=>window.fixtureWrites);await drag(378,214,20,0);await page.waitForFunction(n=>window.fixtureWrites>n,sideCount);
+ const sideCount=await page.evaluate(()=>window.fixtureWrites);const [ha,hb]=await handles();await drag(hb.x,(ha.y+hb.y)/2,20,0);await page.waitForFunction(n=>window.fixtureWrites>n,sideCount);
  const sided=(await page.evaluate(()=>window.fixtureRows))[0];assert.deepEqual(sided.points[0],resized.points[0]);assert.equal(sided.points[1].price,resized.points[1].price);assert.notEqual(sided.points[1].time,resized.points[1].time);
  await f.locator('#draw-magnet').click();assert.equal(await f.locator('#draw-magnet').getAttribute('aria-pressed'),'true');await f.locator('#draw-magnet').click();await f.locator('#draw-magnet').click();
  await f.locator('#draw-stay').click();assert.equal(await f.locator('#draw-stay').getAttribute('aria-pressed'),'true');await f.locator('#draw-stay').click();
