@@ -722,6 +722,38 @@ function stripPrematureActuals(events,now=Date.now()){
     status:e.status==='released'?'confirmed':e.status};
  });
 }
+// Date-locked official schedules: emergency coverage, not a live consensus feed.
+// Verified against the linked central-bank calendars on 2026-12-05 UTC.
+// Do not refresh feed timestamps from these records or invent numeric figures.
+const OFFICIAL_SCHEDULE_BACKUP=[
+ ['2026-12-08T03:30:00.000Z','AUD','Cash Rate','Reserve Bank of Australia','https://www.rba.gov.au/coming-up/index.html'],
+ ['2026-12-08T04:30:00.000Z','AUD','RBA Press Conference','Reserve Bank of Australia','https://www.rba.gov.au/coming-up/index.html'],
+ ['2026-12-09T14:45:00.000Z','CAD','Overnight Rate','Bank of Canada','https://www.bankofcanada.ca/2026/12/bank-of-canada-interest-rate-announcement-2026-12-9/'],
+ ['2026-12-09T15:30:00.000Z','CAD','BOC Press Conference','Bank of Canada','https://www.bankofcanada.ca/2026/12/bank-of-canada-interest-rate-announcement-2026-12-9/'],
+ ['2026-12-09T19:00:00.000Z','USD','Federal Funds Rate','US Federal Reserve','https://www.federalreserve.gov/newsevents/2026-december.htm'],
+ ['2026-12-09T19:00:00.000Z','USD','FOMC Statement','US Federal Reserve','https://www.federalreserve.gov/newsevents/2026-december.htm'],
+ ['2026-12-09T19:30:00.000Z','USD','FOMC Press Conference','US Federal Reserve','https://www.federalreserve.gov/newsevents/2026-december.htm']
+];
+function addOfficialScheduleBackup(events,now=Date.now()){
+ const out=events.map(e=>({...e}));
+ // Only supplement a missing week of high-impact coverage; full provider
+ // data retains priority. These records expire naturally from the API window.
+ for(const [date,country,title,source,sourceUrl] of OFFICIAL_SCHEDULE_BACKUP){
+  const ms=Date.parse(date);
+  if(ms<now-30*DAY||ms>now+21*DAY)continue;
+  const row={date,country,title,source,sourceUrl,impact:'High',forecast:'',previous:'',actual:'',
+   actualSource:null,status:'confirmed',officialScheduleBackup:true,lastVerifiedAt:'2026-12-05T18:00:00.000Z'};
+  const aliases=title==='Cash Rate'?/^(?:RBA Rate Decision|RBA Cash Rate|Cash Rate Target)$/i:
+   title==='Overnight Rate'?/^(?:BOC Rate Decision|Bank of Canada Rate Decision)$/i:
+   title==='BOC Press Conference'?/^(?:Bank of Canada Press Conference|BoC Press Conference)$/i:
+   title==='RBA Press Conference'?/^(?:RBA Governor Press Conference|RBA Monetary Policy Press Conference)$/i:null;
+  const match=out.find(e=>sameFF(e,row)||(e.country===country&&Math.abs(Date.parse(e.date)-ms)<=4*60000&&aliases&&aliases.test(e.title)));
+  if(!match)out.push(row);
+  else if(!match.ffMatched&&match.source!=='Forex Factory')match.impact='High';
+ }
+ return sortUnique(out);
+}
+
 module.exports=async function handler(req,res){
  res.setHeader('Access-Control-Allow-Origin','*');
  res.setHeader('Access-Control-Allow-Methods','GET, OPTIONS');
@@ -750,13 +782,16 @@ module.exports=async function handler(req,res){
  res.setHeader('X-Calendar-Source',[
   'Finance-Calendar',ffRows.length?'ForexFactory':null,teRows.length?'TradingEconomics':null,'Official-BLS'
  ].filter(Boolean).join('-and-'));
- if(!cache.rows.length&&!ffRows.length&&!teRows.length)
-   return res.status(503).json({error:'Verified calendar sources temporarily unavailable',events:[],source:'Finance Calendar / Forex Factory'});
- const events=applySecondaryCalendar(applyFFWeekly(addVerifiedFedEvents(cache.rows.filter(e=>Date.parse(e.date)>=now-30*DAY&&Date.parse(e.date)<=now+21*DAY).map(e=>({...e}))).map(alignTradingCalendarNames),ffRows),teRows);
+ const providerEvents=applySecondaryCalendar(applyFFWeekly(addVerifiedFedEvents(cache.rows.filter(e=>Date.parse(e.date)>=now-30*DAY&&Date.parse(e.date)<=now+21*DAY).map(e=>({...e}))).map(alignTradingCalendarNames),ffRows),teRows);
+ const events=addOfficialScheduleBackup(providerEvents,now);
+ if(!events.length)return res.status(503).json({error:'Verified calendar sources temporarily unavailable',events:[],source:'Finance Calendar / Forex Factory'});
+ if(events.some(e=>e.officialScheduleBackup))res.setHeader('X-Calendar-Source',[
+  cache.rows.length?'Finance-Calendar':null,ffRows.length?'ForexFactory':null,teRows.length?'TradingEconomics':null,'Official-Central-Bank-Schedule','Official-BLS'
+ ].filter(Boolean).join('-and-'));
  await officialOverlay(events,now);
  const verified=stripPrematureActuals(removeEmptyCpiPackages(applyPrimaryReleasedActuals(events,now)),now);
  // Existing site expects an array; never pass future Actual or unvalued duplicate packages.
  return res.status(200).json(verified);
 };
 // Export only pure helpers for local deterministic testing; no network requests during import.
-module.exports._test={normalizeTE,applySecondaryCalendar,ffWeekStart,ffRowInWeek,parseFFWeekHTML,ffLocalToUTC,ffDatedWeekURL,normalize,normalizeFF,applyFFWeekly,applyPrimaryReleasedActuals,removeEmptyCpiPackages,stripPrematureActuals,sameFF,redundantGenericRate,releaseInstant,reportKind,reportDate,officialActual,sortUnique,addVerifiedFedEvents,addRecurringCompanions,nameEvent,alignTradingCalendarNames,formatRecordedValue};
+module.exports._test={addOfficialScheduleBackup,normalizeTE,applySecondaryCalendar,ffWeekStart,ffRowInWeek,parseFFWeekHTML,ffLocalToUTC,ffDatedWeekURL,normalize,normalizeFF,applyFFWeekly,applyPrimaryReleasedActuals,removeEmptyCpiPackages,stripPrematureActuals,sameFF,redundantGenericRate,releaseInstant,reportKind,reportDate,officialActual,sortUnique,addVerifiedFedEvents,addRecurringCompanions,nameEvent,alignTradingCalendarNames,formatRecordedValue};
