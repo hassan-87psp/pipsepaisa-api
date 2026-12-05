@@ -32,10 +32,12 @@ jobs:
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
         with:
           node-version: '22'
-      - run: node --test tests/private-chart-access.test.cjs
+      - run: node --test tests/private-chart-access.test.cjs tests/trusted-indicators.test.mjs
       - run: npm install --no-save --ignore-scripts --no-audit --no-fund playwright@1.51.1
       - run: npx playwright install --with-deps chromium
       - run: node tests/private-chart-browser.mjs
+      - if: always()
+        run: node tests/gold-history-audit.mjs
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         if: always()
         with:
