@@ -184,18 +184,26 @@ async function getSchedule(){
  if(schedulePending)return schedulePending;
  schedulePending=(async()=>{
   try{
-   const from=isoDate(now-30*DAY),to=isoDate(now+21*DAY);
-   const events=[];
-   for(let offset=0;offset<1500;offset+=500){
-    const params=new URLSearchParams({from,to,limit:'500',offset:String(offset)});
-    const response=await timedFetch(FC_BASE+'?'+params,11000);
-    if(!response.ok)throw new Error('Finance Calendar HTTP '+response.status);
-    const obj=await response.json();
-    if(!obj||!Array.isArray(obj.events))throw new Error('Invalid calendar payload');
-    events.push(...obj.events);
-    if(events.length>=Number(obj.total||0)||obj.events.length<500)break;
-   }
-   const normalized=sortUnique(events.map(normalize));
+   // Query future dates independently so historical pagination cannot crowd
+   // out upcoming releases. Preserve valid data from either window on failure.
+   const ranges=[[isoDate(now-30*DAY),isoDate(now-DAY)],[isoDate(now),isoDate(now+21*DAY)]];
+   const batches=await Promise.allSettled(ranges.map(async ([from,to])=>{
+    const events=[];
+    for(let offset=0;offset<1500;offset+=500){
+     const params=new URLSearchParams({from,to,limit:'500',offset:String(offset)});
+     const response=await timedFetch(FC_BASE+'?'+params,offset===0?6500:2500);
+     if(!response.ok)throw new Error('Finance Calendar HTTP '+response.status);
+     const obj=await response.json();
+     if(!obj||!Array.isArray(obj.events))throw new Error('Invalid calendar payload');
+     events.push(...obj.events);
+     const total=Number(obj.total);
+     if((Number.isFinite(total)&&total>0&&events.length>=total)||obj.events.length<500)break;
+    }
+    return events;
+   }));
+   const events=batches.flatMap(b=>b.status==='fulfilled'?b.value:[]);
+   const retained=batches.some(b=>b.status==='rejected')?scheduleCache.rows.filter(e=>Date.parse(e.date)>=now-30*DAY&&Date.parse(e.date)<=now+21*DAY):[];
+   const normalized=sortUnique([...events.map(normalize),...retained]);
    if(!normalized.length)throw new Error('No timestamped events in feed');
    scheduleCache={at:Date.now(),verifiedAt:Date.now(),rows:normalized,error:null};
   }catch(e){
@@ -726,6 +734,16 @@ function stripPrematureActuals(events,now=Date.now()){
 // Verified against the linked central-bank calendars on 2026-12-05 UTC.
 // Do not refresh feed timestamps from these records or invent numeric figures.
 const OFFICIAL_SCHEDULE_BACKUP=[
+ ['2026-12-07T16:00:00.000Z','USD','NY Fed Consumer Expectations','New York Fed','https://www.newyorkfed.org/research/calendars/i-dec26.html','Medium'],
+ ['2026-12-08T13:30:00.000Z','USD','Nonfarm Productivity q/q (Revised)','US Bureau of Labor Statistics','https://www.bls.gov/schedule/2026/12_sched_list.htm','Medium'],
+ ['2026-12-08T13:30:00.000Z','USD','Trade Balance','New York Fed','https://www.newyorkfed.org/research/calendars/i-dec26.html','Medium'],
+ ['2026-12-09T15:00:00.000Z','USD','Existing Home Sales','New York Fed','https://www.newyorkfed.org/research/calendars/i-dec26.html','Medium'],
+ ['2026-12-09T15:00:00.000Z','USD','Wholesale Trade','New York Fed','https://www.newyorkfed.org/research/calendars/i-dec26.html','Medium'],
+ ['2026-12-10T13:30:00.000Z','USD','CPI m/m','US Bureau of Labor Statistics','https://www.bls.gov/schedule/2026/12_sched_list.htm','High'],
+ ['2026-12-10T13:30:00.000Z','USD','Core CPI m/m','US Bureau of Labor Statistics','https://www.bls.gov/schedule/2026/12_sched_list.htm','High'],
+ ['2026-12-10T13:30:00.000Z','USD','CPI y/y','US Bureau of Labor Statistics','https://www.bls.gov/schedule/2026/12_sched_list.htm','High'],
+ ['2026-12-10T13:30:00.000Z','USD','Unemployment Claims','New York Fed','https://www.newyorkfed.org/research/calendars/i-dec26.html','High'],
+ ['2026-12-10T13:30:00.000Z','USD','Real Earnings','US Bureau of Labor Statistics','https://www.bls.gov/schedule/2026/12_sched_list.htm','Medium'],
  ['2026-12-08T03:30:00.000Z','AUD','Cash Rate','Reserve Bank of Australia','https://www.rba.gov.au/coming-up/index.html'],
  ['2026-12-08T04:30:00.000Z','AUD','RBA Press Conference','Reserve Bank of Australia','https://www.rba.gov.au/coming-up/index.html'],
  ['2026-12-09T14:45:00.000Z','CAD','Overnight Rate','Bank of Canada','https://www.bankofcanada.ca/2026/12/bank-of-canada-interest-rate-announcement-2026-12-9/'],
@@ -738,10 +756,10 @@ function addOfficialScheduleBackup(events,now=Date.now()){
  const out=events.map(e=>({...e}));
  // Only supplement a missing week of high-impact coverage; full provider
  // data retains priority. These records expire naturally from the API window.
- for(const [date,country,title,source,sourceUrl] of OFFICIAL_SCHEDULE_BACKUP){
+ for(const [date,country,title,source,sourceUrl,impact='High'] of OFFICIAL_SCHEDULE_BACKUP){
   const ms=Date.parse(date);
   if(ms<now-30*DAY||ms>now+21*DAY)continue;
-  const row={date,country,title,source,sourceUrl,impact:'High',forecast:'',previous:'',actual:'',
+  const row={date,country,title,source,sourceUrl,impact,forecast:'',previous:'',actual:'',
    actualSource:null,status:'confirmed',officialScheduleBackup:true,lastVerifiedAt:'2026-12-05T18:00:00.000Z'};
   const aliases=title==='Cash Rate'?/^(?:RBA Rate Decision|RBA Cash Rate|Cash Rate Target)$/i:
    title==='Overnight Rate'?/^(?:BOC Rate Decision|Bank of Canada Rate Decision)$/i:
@@ -749,7 +767,7 @@ function addOfficialScheduleBackup(events,now=Date.now()){
    title==='RBA Press Conference'?/^(?:RBA Governor Press Conference|RBA Monetary Policy Press Conference)$/i:null;
   const match=out.find(e=>sameFF(e,row)||(e.country===country&&Math.abs(Date.parse(e.date)-ms)<=4*60000&&aliases&&aliases.test(e.title)));
   if(!match)out.push(row);
-  else if(!match.ffMatched&&match.source!=='Forex Factory')match.impact='High';
+  else if(impact==='High'&&!match.ffMatched&&match.source!=='Forex Factory')match.impact='High';
  }
  return sortUnique(out);
 }
