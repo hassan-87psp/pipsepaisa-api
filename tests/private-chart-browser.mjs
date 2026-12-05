@@ -64,10 +64,20 @@ try{
  await f.locator('button[data-resolution="5"]').click();await f.locator('#displayed-timeframe[data-displayed-resolution="5"]').waitFor({timeout:30000});
  await f.locator('#draw-select option[value="'+before.id+'"]').waitFor({state:'attached',timeout:30000});
  assert.deepEqual(await page.evaluate(()=>window.fixtureRows),saved);
+ for(const [group,kind,n] of [["lines","horizontal-ray",1],["lines","vertical",1],["lines","ray",2],["lines","extended",2],["shapes","ellipse",2],["shapes","triangle",3],["fibs","fib-extension",3],["fibs","channel",3],["annotations","text",1],["annotations","price-label",1],["annotations","arrow",2],["measure","price-range",2],["measure","date-range",2],["measure","date-price-range",2]]){
+  await f.locator('[data-tool-group="'+group+'"]').click();await f.locator('[data-drawing="'+kind+'"]').click();
+  for(const p of [{x:180,y:135},{x:300,y:225},{x:245,y:290}].slice(0,n))await area.click({position:p});
+  await page.waitForFunction(k=>window.fixtureRows.some(r=>r.kind===k),kind);
+  const actual=await page.evaluate(k=>window.fixtureRows.find(r=>r.kind===k),kind);assert.equal(actual.points.length,n);assert.ok(actual.points.every(p=>Number.isFinite(p.price)&&Number.isSafeInteger(p.time)));
+  await f.locator('#floating-delete').click();await page.waitForFunction(k=>!window.fixtureRows.some(r=>r.kind===k),kind);
+  console.log('PASS actual drawing tool anchors/persistence',kind);
+ }
+ for(const kind of ['bars','line','area','heikin','candles']){await f.locator('#chart-type-open').click();await f.locator('[data-chart-type="'+kind+'"]').click();assert.equal(await area.getAttribute('data-chart-type'),kind);}
+ await f.locator('#more-open').click();await f.locator('#capture-chart').click();assert.match(await f.locator('#captured-chart').getAttribute('src'),/^data:image\/png;base64,/);await f.locator('#capture-dialog .dialog-close').click();
  await f.locator('#chart-theme').click();assert.equal(await f.locator('body').getAttribute('data-theme'),'dark');
  await page.screenshot({path:'premium-evidence/dark-1440.png'});
  await f.locator('#settings-open').click();await f.locator('#grid-visible').uncheck();await f.locator('#apply-chart-settings').click();assert.equal(await f.locator('#settings-dialog').isVisible(),false);
- await f.locator('#record-mode').click();assert.equal(await f.locator('#drawing-floating').isVisible(),false);await page.screenshot({path:'premium-evidence/recording.png'});
+ await f.locator('#record-mode').click();assert.equal(await f.locator('#drawing-floating').isVisible(),false);assert.equal(await f.locator('#draw-select').inputValue(),'');await page.screenshot({path:'premium-evidence/recording.png'});
  for(const [width,height] of [[1920,1080],[1600,900],[1366,768],[1280,720],[768,1024],[390,844],[412,915]]){
   await page.setViewportSize({width,height});await page.locator('#chartframe').evaluate((e)=>{e.style.width='100vw';e.style.height='100vh';});
   const metrics=await f.locator('body').evaluate(b=>({width:b.clientWidth,scroll:b.scrollWidth,toolbar:b.querySelector('.toolbar').getBoundingClientRect().height,rail:b.querySelector('.drawing-rail').getBoundingClientRect().width}));
