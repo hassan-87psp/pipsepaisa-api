@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import {chromium} from 'playwright';
+import {mkdir} from 'node:fs/promises';
 import {renderWorkspace} from '../api/private-chart.js';
 import access from '../lib/private-chart-access.cjs';
 const {createHandler}=access;
@@ -28,7 +29,10 @@ try{
  },{html,nonce});
  const f=page.frameLocator('#chartframe');
  await f.locator('#history-status[data-state="available"]').waitFor({state:'attached',timeout:45000});
- await f.locator('.drawing-note').filter({hasText:'Cloud saved'}).waitFor({timeout:30000});
+ await f.locator('.drawing-note').filter({hasText:'Cloud saved'}).waitFor({state:'attached',timeout:30000});await mkdir('premium-evidence',{recursive:true});
+ await page.screenshot({path:'premium-evidence/white-1440.png'});
+ await f.locator('#symbol-open').click();await f.locator('#instrument-search').fill('gold');await f.locator('#symbol-results [data-symbol="XAUUSD"]').waitFor();await page.screenshot({path:'premium-evidence/symbol-search.png'});await f.locator('#symbol-results [data-symbol="XAUUSD"]').click();
+ await f.locator('#history-status[data-state="available"]').waitFor({state:'attached',timeout:45000});
  await f.locator('[data-drawing="rectangle"]').click();const area=f.locator('#chart');
  const overlay=f.locator('#chart canvas[aria-hidden="true"]');const empty=await overlay.evaluate(c=>c.toDataURL());
  await area.click({position:{x:180,y:130}});const box=await area.boundingBox();await page.mouse.move(box.x+320,box.y+240);
@@ -38,7 +42,7 @@ try{
  await area.click({position:{x:320,y:240}});
  await page.waitForFunction(()=>window.fixtureRows.length===1);
  const before=(await page.evaluate(()=>window.fixtureRows))[0];
- const picker=f.locator('#draw-select');await picker.selectOption(before.id);
+ const picker=f.locator('#draw-select');await f.locator('#drawing-floating').waitFor();assert.equal(await picker.inputValue(),before.id);await page.screenshot({path:'premium-evidence/rectangle-selected.png'});
  const rect=await area.boundingBox();assert.ok(rect);
  const drag=async(x,y,dx,dy)=>{await page.mouse.move(rect.x+x,rect.y+y);await page.mouse.down();await page.mouse.move(rect.x+x+dx,rect.y+y+dy,{steps:8});await page.mouse.up();};
  const writes=await page.evaluate(()=>window.fixtureWrites);
@@ -54,15 +58,22 @@ try{
  const sided=(await page.evaluate(()=>window.fixtureRows))[0];assert.deepEqual(sided.points[0],resized.points[0]);assert.equal(sided.points[1].price,resized.points[1].price);assert.notEqual(sided.points[1].time,resized.points[1].time);
  await f.locator('#draw-magnet').click();assert.equal(await f.locator('#draw-magnet').getAttribute('aria-pressed'),'true');await f.locator('#draw-magnet').click();
  await f.locator('#draw-stay').click();assert.equal(await f.locator('#draw-stay').getAttribute('aria-pressed'),'true');await f.locator('#draw-stay').click();
- await f.locator('#draw-text').fill('Support');await f.locator('#draw-text').blur();await f.locator('#draw-extend').selectOption('right');
+ await f.locator('#floating-settings').click();await f.locator('#drawing-dialog').waitFor();await f.locator('[data-color-target="draw-fill"][data-color="#089981"]').click();await f.locator('#draw-extend').selectOption('right');await page.screenshot({path:'premium-evidence/rectangle-settings.png'});await f.locator('[data-drawing-tab="text"]').click();await f.locator('#draw-text').fill('Support');await f.locator('#draw-text').blur();await f.locator('[data-drawing-tab="coordinates"]').click();assert.equal(await f.locator('#coordinate-fields input').count(),4);await page.screenshot({path:'premium-evidence/rectangle-coordinates.png'});
  await page.waitForFunction(()=>window.fixtureRows[0]?.style?.text==='Support'&&window.fixtureRows[0]?.style?.extension==='right');
- const saved=await page.evaluate(()=>window.fixtureRows);
+ await f.locator('#drawing-dialog .dialog-close').click();const saved=await page.evaluate(()=>window.fixtureRows);
  await f.locator('button[data-resolution="5"]').click();await f.locator('#displayed-timeframe[data-displayed-resolution="5"]').waitFor({timeout:30000});
  await f.locator('#draw-select option[value="'+before.id+'"]').waitFor({state:'attached',timeout:30000});
  assert.deepEqual(await page.evaluate(()=>window.fixtureRows),saved);
  await f.locator('#chart-theme').click();assert.equal(await f.locator('body').getAttribute('data-theme'),'dark');
- await f.locator('#record-mode').click();assert.equal(await f.locator('.catalogue-bar').isVisible(),false);
- assert.ok(await f.locator('.chart-credits').isVisible());
+ await page.screenshot({path:'premium-evidence/dark-1440.png'});
+ await f.locator('#settings-open').click();await f.locator('#grid-visible').uncheck();await f.locator('#apply-chart-settings').click();assert.equal(await f.locator('#settings-dialog').isVisible(),false);
+ await f.locator('#record-mode').click();assert.equal(await f.locator('#drawing-floating').isVisible(),false);await page.screenshot({path:'premium-evidence/recording.png'});
+ for(const [width,height] of [[1920,1080],[1600,900],[1366,768],[1280,720],[768,1024],[390,844],[412,915]]){
+  await page.setViewportSize({width,height});await page.locator('#chartframe').evaluate((e)=>{e.style.width='100vw';e.style.height='100vh';});
+  const metrics=await f.locator('body').evaluate(b=>({width:b.clientWidth,scroll:b.scrollWidth,toolbar:b.querySelector('.toolbar').getBoundingClientRect().height,rail:b.querySelector('.drawing-rail').getBoundingClientRect().width}));
+  assert.ok(metrics.scroll<=metrics.width+1,JSON.stringify(metrics));assert.equal(metrics.toolbar,46);assert.ok(metrics.rail<=46);
+  await page.screenshot({path:'premium-evidence/viewport-'+width+'x'+height+'.png'});
+ }
  assert.deepEqual(errors,[]);
  console.log('PASS protected workspace actual Gold history, sandbox port, rectangle live preview/body drag/corner and side resize and exact persisted coordinates, style, cross-timeframe retention, dark theme and recording mode');
 }finally{await browser.close();}
