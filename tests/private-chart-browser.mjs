@@ -98,7 +98,7 @@ try{
   await page.setViewportSize({width,height});await page.locator('#chartframe').evaluate((e)=>{e.style.width='100vw';e.style.height='100vh';});
   const metrics=await f.locator('body').evaluate(b=>({width:b.clientWidth,scroll:b.scrollWidth,toolbar:b.querySelector('.toolbar').getBoundingClientRect().height,rail:b.querySelector('.drawing-rail').getBoundingClientRect().width}));
   assert.ok(metrics.scroll<=metrics.width+1,JSON.stringify(metrics));assert.equal(metrics.toolbar,46);assert.ok(metrics.rail<=46);
-  await page.screenshot({path:'premium-evidence/viewport-'+width+'x'+height+'.png'});
+  await page.screenshot({path:'premium-evidence/viewport-'+width+'x'+height+'.png'});await f.locator('#record-mode').click();const standard=await f.locator('body').evaluate(b=>({width:b.clientWidth,scroll:b.scrollWidth,toolbar:b.querySelector('.toolbar').getBoundingClientRect().height}));assert.ok(standard.scroll<=standard.width+1,JSON.stringify(standard));await f.locator('#record-mode').click();
  }
  assert.deepEqual(errors,[]);
  console.log('PASS protected workspace actual Gold history, sandbox port, rectangle live preview/body drag/corner and side resize and exact persisted coordinates, style, cross-timeframe retention, dark theme and recording mode');
