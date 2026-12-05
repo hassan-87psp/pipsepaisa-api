@@ -1,5 +1,5 @@
 const test=require('node:test'),assert=require('node:assert/strict');
-const load=()=>import('../lib/private-chart-access.mjs');
+const load=async()=>require('../lib/private-chart-access.cjs');
 const response=(value,ok=true)=>({ok,json:async()=>value});
 test('verified identity and exact server-side active session permission required',async()=>{
  const {verifyOwner}=await load();
@@ -24,3 +24,5 @@ test('protected route denies direct URL, guests, other accounts, forged origin a
  for(const [method,headers,body,code] of cases){const res=mock();await handler({method,headers,body},res);assert.equal(res.code,code);assert.match(res.headers['Cache-Control'],/no-store/);if(code!==200)assert.equal(res.body?.html,undefined);}
  const res=mock();await createHandler({authorize:async()=>{throw Error('network')}})({method:'POST',headers:{authorization:'Bearer owner'},body:{mode:'check'}},res);assert.equal(res.code,503);
 });
+
+test('production route imports the same CommonJS authorization module',async()=>{const actual=require('../lib/private-chart-access.cjs');assert.equal(typeof actual.createHandler,'function');const route=await import('../api/private-chart.js');assert.equal(typeof route.default,'function');});

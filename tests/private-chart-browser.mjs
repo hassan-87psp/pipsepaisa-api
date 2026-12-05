@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 import {chromium} from 'playwright';
 import {renderWorkspace} from '../api/private-chart.js';
-import {createHandler} from '../lib/private-chart-access.mjs';
+import access from '../lib/private-chart-access.cjs';
+const {createHandler}=access;
 const nonce='fixture-owner-1234567890',origin='https://www.pipsepaisa.com';
 function response(){return{code:0,body:null,headers:{},setHeader(k,v){this.headers[k]=v},status(v){this.code=v;return this},json(v){this.body=v;return this},end(){return this}}}
 const handler=createHandler({authorize:async h=>h==='Bearer fixture.owner.token',workspace:renderWorkspace});
