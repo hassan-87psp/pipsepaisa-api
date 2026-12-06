@@ -4,6 +4,8 @@ on:
     paths:
       - 'lib/gold-deep-history.mjs'
       - 'lib/gold-history-gateway.mjs'
+      - 'lib/gold-history-proxy.cjs'
+      - 'lib/private-chart-access.cjs'
       - 'scripts/gold-history-service.mjs'
       - 'deploy/systemd/psp-gold-history.service'
       - 'scripts/import-gold-history.mjs'
