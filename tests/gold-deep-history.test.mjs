@@ -85,3 +85,23 @@ test('read-only archive can reopen imported data without allowing writes',()=>{
  const folder=mkdtempSync(join(tmpdir(),'psp-gold-read-')),path=join(folder,'archive.sqlite'),opts={path,identity,authorize:()=>true,clock};let db;
  try{db=openGoldHistory(opts);db.ingest([row('20260101 000000')]);db.close();db=openGoldHistory({...opts,readOnly:true});assert.equal(db.coverage().count,1);assert.throws(()=>db.ingest([row('20260101 000100')]),/read-only/);}finally{db?.close();rmSync(folder,{recursive:true,force:true});}
 });
+
+test('Gold API proxy is disabled by default and rejects corrupt or mixed price history',async()=>{
+ const {createGoldHistoryProxy}=await import('../lib/gold-history-proxy.cjs');
+ const now=Date.parse('2026-01-01T06:00:00Z'),time=now-60000;
+ const env={},req={credential:'Bearer fixture',query:{symbol:'XAUUSD',resolution:'1',limit:1}};
+ const bar={time,open:2000,high:2002,low:1999,close:2001,volume:null,observedMinutes:1,expectedMinutes:1,complete:true};
+ const page={symbol:'XAUUSD',provider:'histdata',priceBasis:'bid',resolution:'1',mode:'historical-only',live:false,continuityGuaranteed:false,bars:[bar],nextBefore:time};
+ let count=0,body=page;
+ const proxy=createGoldHistoryProxy({env,clock:()=>now,fetcher:async(url,opts)=>{count++;assert.equal(url,'https://history.pipsepaisa.com/gold-history');assert.equal(opts.redirect,'error');assert.equal(opts.headers.Authorization,req.credential);return new Response(JSON.stringify(body),{status:200});}});
+ assert.equal((await proxy(req)).status,503);assert.equal(count,0);
+ Object.assign(env,{PSP_GOLD_HISTORY_ENABLED:'true',PSP_GOLD_HISTORY_ORIGIN:'https://untrusted.example',PSP_GOLD_HISTORY_DISPLAY_APPROVED:'true'});
+ assert.equal((await proxy(req)).status,503);assert.equal(count,0);
+ env.PSP_GOLD_HISTORY_ORIGIN='https://history.pipsepaisa.com';
+ assert.equal((await proxy({...req,query:{...req.query,limit:1001}})).status,400);assert.equal(count,0);
+ assert.deepEqual((await proxy(req)).body,page);
+ body={...page,provider:'biquote'};assert.equal((await proxy(req)).status,503);
+ body={...page,bars:[{...bar,high:1990}]};assert.equal((await proxy(req)).status,503);
+ body={...page,nextBefore:now};assert.equal((await proxy(req)).status,503);
+ body={...page,bars:[],nextBefore:null};assert.equal((await proxy(req)).status,200);
+});
