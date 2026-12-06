@@ -1,3 +1,5 @@
+import './private-history-collector.test.mjs';
+import './private-history-archive.test.mjs';
 import test from 'node:test';import assert from 'node:assert/strict';import vm from 'node:vm';import {renderWorkspace} from '../api/private-chart.js';
 const h=renderWorkspace('https://www.pipsepaisa.com','test-nonce');const start=h.indexOf('const INDICATOR_DEFS='),end=h.indexOf('const trustedIndicators=new Map()',start);assert.ok(start>0&&end>start);const ctx=vm.runInNewContext(h.slice(start,end)+';({calculateIndicator,calculateIndicatorPlots,INDICATOR_DEFS})');const calc=ctx.calculateIndicator,plots=ctx.calculateIndicatorPlots;
 const rows=[1,2,3,7,5,8].map((close,i)=>({time:i+1,close,high:close+1,low:close-0.5}));const values=(a)=>Array.from(a,p=>p.value);const close=(a,b)=>assert.ok(Math.abs(a-b)<1e-9,a+' != '+b);
@@ -38,3 +40,49 @@ test('per-tool defaults strip object content and timeframe visibility is opt-in'
 
 test('coordinate translation preserves all offsets and rejects invalid inputs',()=>{const start=h.indexOf('const drawingArities='),end=h.indexOf('function mountSessionDrawings(',start);const translate=vm.runInNewContext(h.slice(start,end)+';translateDrawingPoints');const p=[{time:1000,price:2000},{time:1300,price:2010}],q=translate(p,60,1.25);assert.equal(q[0].time,1060);assert.equal(q[1].time,1360);close(q[1].price-q[0].price,10);assert.equal(translate(p,-1000,0),null);assert.equal(translate(p,0,-2001),null);assert.equal(translate(p,.5,0),null);});
 test('cloud queue coalesces only superseded snapshots, preserves latest dirty state and retries',async()=>{const start=h.indexOf('const arities=Object.freeze('),end=h.indexOf('window.PSPCloudDrawings=',start);assert.ok(start>0&&end>start);const create=vm.runInNewContext(h.slice(start,end)+';createCloudDrawingSession');let writes=[],fail=false,release;const first=new Promise(r=>{release=r});const statuses=[];const client={load:async()=>[],save:async(symbol,resolution,rows)=>{writes.push({symbol,rows});if(writes.length===1)await first;if(fail)throw Error('fixture failed');},close(){}};const session=create({client,onStatus:s=>statuses.push(s)}),row=n=>[{id:'r',kind:'horizontal',points:[{time:1000,price:n}],color:'#2962ff'}];await session.open('XAUUSD','1');const a=session.replace(row(100));await Promise.resolve();const b=session.replace(row(101)),c=session.replace(row(102));release();await Promise.all([a,b,c]);assert.equal(writes.length,2);assert.equal(writes[1].rows[0].points[0].price,102);assert.equal(statuses.at(-1),'Cloud saved');fail=true;await assert.rejects(session.replace(row(103)),/fixture failed/);await session.flush();assert.equal(statuses.at(-1),'Unsaved drawings');assert.equal(session.rows()[0].points[0].price,103);fail=false;await session.retry();assert.equal(writes.at(-1).rows[0].points[0].price,103);assert.equal(statuses.at(-1),'Cloud saved');session.close();});
+
+test('deep chart capacity keeps provider page bounded and preserves 12000 actual fixture rows',async()=>{const start=h.indexOf('const intervals=Object.freeze('),end=h.indexOf('function retryDelayMs(',start);assert.ok(start>0&&end>start);const {createIncrementalEngine,historyCaps,historyRequestCap,reconcileHistory}=vm.runInNewContext(h.slice(start,end)+';({createIncrementalEngine,historyCaps,historyRequestCap,reconcileHistory})');assert.equal(historyRequestCap,1000);assert.equal(historyCaps['1m'],12000);assert.equal(historyCaps['1d'],5000);const engine=createIncrementalEngine({symbol:'XAUUSD',resolution:'1'});const bars=Array.from({length:12000},(_,i)=>({openTime:(i+1)*60000,closeTime:(i+2)*60000-1,open:100,high:101,low:99,close:100,isOpen:false,provider:'biquote',instrument:'BIQUOTE:XAUUSD',providerSymbol:'XAUUSD',symbol:'XAUUSD',resolution:'1'}));engine.replace(bars.slice(-1000));for(let i=11000;i>0;i-=1000)engine.replace(reconcileHistory(engine.rows(),bars.slice(i-1000,i),'1'));assert.equal(engine.rows().length,12000);assert.equal(engine.rows()[0].openTime,60000);assert.equal(engine.rows().at(-1).openTime,720000000);assert.throws(()=>engine.replace([...bars.slice(0,11999),{...bars.at(-1),provider:'other'}]),/Invalid candle history/);assert.equal(engine.rows().length,12000);const a=h.indexOf('function createFrameScheduler('),b=h.indexOf('Object.defineProperty(globalThis,\'PSPChartCore\'',a);const scheduler=vm.runInNewContext(h.slice(a,b)+';createFrameScheduler');let rendered=[];const frame=scheduler({limit:12000,set:v=>rendered=v.slice(),update:()=>{}});frame.reset(bars.map(r=>({time:r.openTime/1000,close:r.close})));assert.equal(frame.size(),12000);assert.equal(frame.findTime(600).time,600);assert.equal(frame.findTime(601),undefined);frame.push({time:720060,close:100});assert.equal(frame.size(),12000);assert.equal(frame.at(0).time,120);assert.equal(rendered.length,12000);assert.equal(rendered.at(-1).time,720060);});
+
+test('historical boundary negative cache expires, separates sources and bounds entries',()=>{
+ const start=h.indexOf('function createOlderHistoryCache('),end=h.indexOf('function createLiveChartController(',start);
+ assert.ok(start>0&&end>start);
+ const create=vm.runInNewContext(h.slice(start,end)+';createOlderHistoryCache');
+ let now=1000;const cache=create(()=>now),a=cache.key('XAUUSD','1',60000,'biquote','source-a'),b=cache.key('XAUUSD','1',60000,'biquote','source-b');
+ cache.set(a,'unavailable');assert.equal(cache.get(a),'unavailable');assert.equal(cache.get(b),null);
+ now+=59999;assert.equal(cache.get(a),'unavailable');now++;assert.equal(cache.get(a),null);
+ cache.set(a,'exhausted');now+=299999;assert.equal(cache.get(a),'exhausted');now++;assert.equal(cache.get(a),null);
+ cache.set(a,'exhausted');cache.set(a,'loaded');assert.equal(cache.get(a),null);
+ cache.set(a,'session-limit');assert.equal(cache.get(a),null);
+ cache.set(a,'exhausted');for(let i=0;i<64;i++)cache.set('boundary-'+i,'unavailable');
+ assert.equal(cache.get(a),null);assert.equal(cache.get('boundary-63'),'unavailable');
+ cache.clear();assert.equal(cache.get('boundary-63'),null);
+});
+
+test('history viewport preserves exact visible timestamp and zoom through prepend and trimming',()=>{
+ const start=h.indexOf('function captureHistoryViewport('),end=h.indexOf('function createFrameScheduler(',start);
+ assert.ok(start>0&&end>start);
+ const {captureHistoryViewport:capture,restoreHistoryViewport:restore}=vm.runInNewContext(h.slice(start,end)+';({captureHistoryViewport,restoreHistoryViewport})');
+ const frames=times=>({size:()=>times.length,at:i=>({time:times[i]})});
+ const initial=frames([100,200,300,400,500,600]);
+ const anchor=capture(initial,{from:1.25,to:4.75});assert.equal(anchor.time,400);
+ const result=restore(frames([0,50,100,200,300,400,500,600]),anchor);assert.equal(result.from,3.25);assert.equal(result.to,6.75);
+ const trimmed=restore(frames([300,400,500,600,700]),anchor);assert.equal(trimmed.from,-.75);assert.equal(trimmed.to,2.75);
+ assert.equal(restore(frames([500,600]),anchor),null);
+ assert.equal(capture(initial,{from:2,to:1}),null);
+ assert.equal(capture(frames([]),{from:0,to:1}),null);
+ assert.equal(restore(initial,null),null);
+});
+
+test('date backfill stops at coverage, empty page, cancellation, cooldown or three pages',async()=>{
+ const start=h.indexOf('async function backfillToDate('),end=h.indexOf('function createOlderHistoryCache(',start);
+ assert.ok(start>0&&end>start);
+ const run=vm.runInNewContext(h.slice(start,end)+';backfillToDate');
+ let earliest=1000,calls=0,active=true,blocked=false;
+ const opts={target:800,first:()=>earliest,load:async()=>{calls++;earliest-=100;},current:()=>active,blocked:()=>blocked};
+ assert.equal(await run(opts),'covered');assert.equal(calls,2);
+ earliest=1000;calls=0;assert.equal(await run({...opts,target:100}),'partial');assert.equal(calls,3);
+ earliest=1000;calls=0;assert.equal(await run({...opts,load:async()=>{calls++;}}),'unavailable');assert.equal(calls,1);
+ calls=0;blocked=true;assert.equal(await run(opts),'unavailable');assert.equal(calls,0);
+ blocked=false;assert.equal(await run({...opts,load:async()=>{calls++;active=false;}}),'cancelled');assert.equal(calls,1);
+ active=true;assert.equal(await run({...opts,maxPages:4}),'invalid');
+});

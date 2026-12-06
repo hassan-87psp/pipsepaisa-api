@@ -1,0 +1,31 @@
+# Template only; install on an approved durable Linux host after rights verification.
+[Unit]
+Description=PipSePaisa private historical candle collector
+Wants=network-online.target
+After=network-online.target
+ConditionPathExists=/var/lib/psp-history/config.json
+ConditionPathExists=/etc/psp-history/collection-approved
+
+[Service]
+Type=oneshot
+User=psp-history
+Group=psp-history
+StateDirectory=psp-history
+StateDirectoryMode=0700
+UMask=0077
+WorkingDirectory=/opt/psp-history
+ExecStartPre=/usr/bin/node /opt/psp-history/scripts/private-history-collector.mjs check /var/lib/psp-history/config.json
+ExecStart=/usr/bin/node /opt/psp-history/scripts/private-history-collector.mjs collect /var/lib/psp-history/config.json
+TimeoutStartSec=120
+NoNewPrivileges=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectSystem=strict
+ProtectHome=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictSUIDSGID=yes
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+CapabilityBoundingSet=
+LockPersonality=yes
