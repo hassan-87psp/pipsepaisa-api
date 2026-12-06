@@ -5,3 +5,15 @@ Provider terms reviewed 2026-12-07: https://biquote.io/terms.html (last updated 
 The archive is an internal Node 22 SQLite module, not a public endpoint. An explicit per-series authorization callback must approve the identity for reads and writes. Upstream source rights and stable series identity must be confirmed before production activation. The path must be on a private durable volume; never use Vercel's ephemeral filesystem or commit the database to Git. No credentials, user accounts or scripts belong in the archive. The bounded one-shot collector is not enabled or scheduled. Raw provider bars are not exposed through a new API.
 
 Retain only validated completed native bars, keep exact UTC timestamp and reported volume semantics, never fill missing intervals, reject conflicting duplicate or changed-source revisions, preserve gaps. Retention targets: 12,000 for each of six intraday series; 5,000 D1. Weekly/monthly require separately validated aggregation and coverage. In-memory fixture tests do not establish production permissions or historical depth. Remaining: select authorized durable storage and execution environment, approve instruments, seed real provider history, verify independent reopen and monitor coverage, integrate private read path into chart controller and test scrolling and security. No activation until these gates pass.
+
+## Private host operation (not activated)
+
+Use an existing authorized Linux host with a persistent private volume and Node 22. Keep the dedicated archive directory mode 0700, configuration and database files mode 0600, and ensure ownership by the collector user. Do not put the archive in the public website checkout or on Vercel. Create configuration locally only after rights verification:
+
+```json
+{"version":1,"series":[{"provider":"biquote","symbol":"XAUUSD","interval":"1m","series":"approved-series-identifier","approved":false,"rightsEvidence":"REPLACE with actual upstream permission evidence"}]}
+```
+
+The example is deliberately disabled. Set approval to true only with genuine rights evidence for that exact series. Biquote documents Yahoo bootstrap, MT5 history and locally aggregated prices; do not assume one upstream license covers all three. The collector never promotes itself to an approved state.
+
+Run `node scripts/private-history-collector.mjs check /absolute/private/config.json` for offline coverage. Run `node scripts/private-history-collector.mjs collect /absolute/private/config.json` for one explicitly authorized refresh. Maximum seven configured series per invocation, sequential requests spaced by one second, no retries following HTTP errors. Output contains counts and timestamps, not raw candles. A persistent schedule and production chart read path require separate deployment acceptance. The current collector must not be used as a public raw-data proxy.
