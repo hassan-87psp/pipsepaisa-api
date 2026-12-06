@@ -105,3 +105,24 @@ test('Gold API proxy is disabled by default and rejects corrupt or mixed price h
  body={...page,nextBefore:now};assert.equal((await proxy(req)).status,503);
  body={...page,bars:[],nextBefore:null};assert.equal((await proxy(req)).status,200);
 });
+
+
+test('multi-file import preflights private inputs, resumes idempotently and stops on conflict',async()=>{
+ const {writeFileSync,chmodSync,linkSync}=await import('node:fs');
+ const {validateGoldInputFiles,importGoldFiles}=await import('../scripts/import-gold-history.mjs');
+ const folder=mkdtempSync(join(tmpdir(),'psp-gold-batch-')),opts={path:join(folder,'archive.sqlite'),identity,authorize:()=>true,clock};let db;
+ const a=join(folder,'a.csv'),b=join(folder,'b.csv'),bad=join(folder,'conflict.csv'),alias=join(folder,'alias.csv');
+ try{
+  writeFileSync(a,[row('20260101 000000'),row('20260101 000100')].join('\n'),{mode:0o600});
+  writeFileSync(b,[row('20260101 000100'),row('20260101 000200')].join('\n'),{mode:0o600});
+  writeFileSync(bad,row('20260101 000100',2000,2010,1999,2001),{mode:0o600});linkSync(a,alias);
+  assert.throws(()=>validateGoldInputFiles([a,alias]),/Duplicate/);
+  chmodSync(b,0o644);assert.throws(()=>validateGoldInputFiles([a,b]),/Owner-only/);chmodSync(b,0o600);
+  db=openGoldHistory(opts);const reports=[];
+  let r=await importGoldFiles({files:[a,b],archive:db,clock,onFile:x=>reports.push(x)});
+  assert.equal(r.files,2);assert.equal(r.inserted,3);assert.equal(r.duplicates,1);assert.equal(r.coverage.count,3);assert.equal(reports.length,2);
+  r=await importGoldFiles({files:[a,b],archive:db,clock});assert.equal(r.inserted,0);assert.equal(r.duplicates,4);
+  await assert.rejects(importGoldFiles({files:[bad],archive:db,clock}),/rolled back/);assert.equal(db.coverage().count,3);
+  const ac=new AbortController();ac.abort();await assert.rejects(importGoldFiles({files:[a],archive:db,clock,signal:ac.signal}),/cancelled/);
+ }finally{db?.close();rmSync(folder,{recursive:true,force:true});}
+});
