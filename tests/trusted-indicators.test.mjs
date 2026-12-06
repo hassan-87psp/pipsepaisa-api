@@ -57,3 +57,18 @@ test('historical boundary negative cache expires, separates sources and bounds e
  assert.equal(cache.get(a),null);assert.equal(cache.get('boundary-63'),'unavailable');
  cache.clear();assert.equal(cache.get('boundary-63'),null);
 });
+
+test('history viewport preserves exact visible timestamp and zoom through prepend and trimming',()=>{
+ const start=h.indexOf('function captureHistoryViewport('),end=h.indexOf('function createFrameScheduler(',start);
+ assert.ok(start>0&&end>start);
+ const {captureHistoryViewport:capture,restoreHistoryViewport:restore}=vm.runInNewContext(h.slice(start,end)+';({captureHistoryViewport,restoreHistoryViewport})');
+ const frames=times=>({size:()=>times.length,at:i=>({time:times[i]})});
+ const initial=frames([100,200,300,400,500,600]);
+ const anchor=capture(initial,{from:1.25,to:4.75});assert.equal(anchor.time,400);
+ const result=restore(frames([0,50,100,200,300,400,500,600]),anchor);assert.equal(result.from,3.25);assert.equal(result.to,6.75);
+ const trimmed=restore(frames([300,400,500,600,700]),anchor);assert.equal(trimmed.from,-.75);assert.equal(trimmed.to,2.75);
+ assert.equal(restore(frames([500,600]),anchor),null);
+ assert.equal(capture(initial,{from:2,to:1}),null);
+ assert.equal(capture(frames([]),{from:0,to:1}),null);
+ assert.equal(restore(initial,null),null);
+});
