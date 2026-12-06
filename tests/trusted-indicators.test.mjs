@@ -172,3 +172,20 @@ test('Aroon, CMO, Vortex and TRIX have independent numerical references and corr
  const flat=trend.map(r=>({...r,close:100,high:100,low:100}));close(calc(flat,'CMO',3)[0].value,0);close(calc(flat,'TRIX',3)[0].value,0);assert.equal(plots(flat,'Vortex',3)[0].points.length,0);
  for(const k of ['Aroon','CMO','Vortex','TRIX'])assert.equal(calc(trend.slice(0,2),k,3).length,0,k);
 });
+
+test('opt-in 100k candle capacity keeps 1000-row pages and default live limits',()=>{
+ const a=h.indexOf('const intervals=Object.freeze('),b=h.indexOf('function retryDelayMs(',a);
+ const {createIncrementalEngine,historyCaps,historyRequestCap,reconcileHistory}=vm.runInNewContext(h.slice(a,b)+';({createIncrementalEngine,historyCaps,historyRequestCap,reconcileHistory})');
+ assert.equal(historyRequestCap,1000);assert.equal(historyCaps['1m'],12000);
+ const bars=Array.from({length:100000},(_,i)=>({openTime:(i+1)*60000,closeTime:(i+2)*60000-1,open:100,high:101,low:99,close:100,isOpen:false,provider:'biquote',instrument:'BIQUOTE:XAUUSD',providerSymbol:'XAUUSD',symbol:'XAUUSD',resolution:'1'}));
+ const e=createIncrementalEngine({symbol:'XAUUSD',resolution:'1',limit:100000});e.replace(bars.slice(-1000));
+ for(let i=99000;i>0;i-=1000)e.replace(reconcileHistory(e.rows(),bars.slice(i-1000,i),'1',100000));
+ assert.equal(e.rows().length,100000);assert.equal(e.rows()[0].openTime,60000);assert.equal(e.rows().at(-1).openTime,6000000000);
+ assert.throws(()=>createIncrementalEngine({symbol:'XAUUSD',resolution:'1',limit:100001}),/Invalid candle limit/);
+ const start=h.indexOf('function createFrameScheduler('),end=h.indexOf("Object.defineProperty(globalThis,'PSPChartCore'",start);
+ const scheduler=vm.runInNewContext(h.slice(start,end)+';createFrameScheduler');let rendered=[];
+ const frame=scheduler({limit:100000,set:v=>rendered=v.slice(),update:()=>{}});
+ frame.reset(bars.map(r=>({time:r.openTime/1000,close:r.close})));assert.equal(rendered.length,100000);
+ assert.equal(frame.findTime(600).time,600);frame.push({time:6000060,close:100});
+ assert.equal(frame.size(),100000);assert.equal(frame.at(0).time,120);assert.equal(rendered.at(-1).time,6000060);
+});
