@@ -44,3 +44,21 @@ test('offline importer requires explicit rights and keeps bounded batches',async
  assert.deepEqual(sizes,[5000,1]);assert.equal(result.duplicates,5001);
  const ac=new AbortController();ac.abort();await assert.rejects(importGoldLines({lines:[line],archive:{},signal:ac.signal,clock}),/cancelled/);
 });
+
+test('read gateway is owner-only, separately display-gated and never mixes live data',async()=>{
+ const {createGoldHistoryGateway}=await import('../lib/gold-history-gateway.mjs');
+ let allowed=false,owner='owner',reads=0;
+ const now=Date.parse('2026-01-01T06:00:00Z'),time=now-60000;
+ const bar={time,closeTime:time+59999,provider:'histdata',symbol:'XAUUSD',series:identity.series,priceBasis:'bid',resolution:'1',open:2000,high:2002,low:1999,close:2001,volume:null,observedMinutes:1,expectedMinutes:1,complete:true};
+ let rows=[bar];
+ const gateway=createGoldHistoryGateway({clock:()=>now,verifyOwner:async token=>token==='test-owner'?owner:null,displayApproved:()=>allowed,archive:{readBefore(){reads++;return rows;}}});
+ const request={credential:'test-owner',query:{symbol:'XAUUSD',resolution:'1',limit:1}};
+ assert.equal((await gateway({query:request.query})).status,401);
+ assert.equal((await gateway({...request,credential:'other'})).status,403);
+ assert.equal((await gateway(request)).status,403);assert.equal(reads,0);
+ allowed=true;assert.equal((await gateway({...request,query:{...request.query,limit:1001}})).status,400);assert.equal(reads,0);
+ const r=await gateway(request);assert.equal(r.status,200);assert.equal(r.body.live,false);assert.equal(r.body.nextBefore,time);assert.equal(r.body.priceBasis,'bid');assert.equal(r.headers['Cache-Control'],'private, no-store');
+ rows=[{...bar,provider:'biquote'}];assert.equal((await gateway(request)).status,503);
+ rows=[];assert.equal((await gateway(request)).body.nextBefore,null);
+ owner=null;assert.equal((await gateway(request)).status,403);
+});
