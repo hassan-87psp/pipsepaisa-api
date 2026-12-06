@@ -46,3 +46,20 @@ test('archive rejects conflicting batches and rolls back when authorization chan
   assert.deepEqual(a.readBefore(identity).map(r=>r.openTime),[Date.parse(bar(0).openTime),Date.parse(bar(3).openTime)]);
  }finally{a.close();}
 });
+
+test('archive rejects calendar rollover and invalid clocks instead of normalizing timestamps',()=>{
+ const a=openPrivateArchive({path:':memory:',authorize:policy,clock});
+ try{
+  for(const openTime of ['2025-02-30T00:00:00Z','2026-01-01T24:00:00Z'])assert.throws(()=>a.ingest(identity,payload([{...bar(0),openTime}])),/Invalid or unclosed/);
+  for(const openTime of ['2026-01-01T00:00:00Z','2026-01-01T00:01:00.0Z','2026-01-01T00:02:00.00Z'])assert.equal(a.ingest(identity,payload([{...bar(0),openTime}])).inserted,1);
+  assert.equal(a.coverage(identity).count,3);
+ }finally{a.close();}
+ const invalid=openPrivateArchive({path:':memory:',authorize:policy,clock:()=>NaN});
+ try{assert.throws(()=>invalid.ingest(identity,payload([bar(0)])),/Invalid or unclosed/);}finally{invalid.close();}
+});
+test('refresh rechecks permission after provider response before any ingestion',async()=>{
+ let permitted=true,writes=0;
+ const archive={ingest(){writes++;}};
+ await assert.rejects(refreshPrivateArchive({archive,identity,authorize:()=>permitted,fetcher:async()=>({ok:true,json:async()=>{permitted=false;return payload([bar(0)]);}})}),/rights/);
+ assert.equal(writes,0);
+});
