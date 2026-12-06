@@ -1,3 +1,4 @@
+import './private-history-archive.test.mjs';
 import test from 'node:test';import assert from 'node:assert/strict';import vm from 'node:vm';import {renderWorkspace} from '../api/private-chart.js';
 const h=renderWorkspace('https://www.pipsepaisa.com','test-nonce');const start=h.indexOf('const INDICATOR_DEFS='),end=h.indexOf('const trustedIndicators=new Map()',start);assert.ok(start>0&&end>start);const ctx=vm.runInNewContext(h.slice(start,end)+';({calculateIndicator,calculateIndicatorPlots,INDICATOR_DEFS})');const calc=ctx.calculateIndicator,plots=ctx.calculateIndicatorPlots;
 const rows=[1,2,3,7,5,8].map((close,i)=>({time:i+1,close,high:close+1,low:close-0.5}));const values=(a)=>Array.from(a,p=>p.value);const close=(a,b)=>assert.ok(Math.abs(a-b)<1e-9,a+' != '+b);
