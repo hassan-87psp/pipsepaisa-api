@@ -1,0 +1,25 @@
+name: Kraken spot candidate
+on:
+  pull_request:
+    paths:
+      - 'lib/kraken-spot-candidate.mjs'
+      - 'tests/kraken-spot-candidate.test.mjs'
+      - '.github/workflows/kraken-spot-candidate.yml'
+  push:
+    branches: [step-03-kraken-spot-provider]
+    paths:
+      - 'lib/kraken-spot-candidate.mjs'
+      - 'tests/kraken-spot-candidate.test.mjs'
+      - '.github/workflows/kraken-spot-candidate.yml'
+permissions:
+  contents: read
+jobs:
+  candidate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '22'
+      - run: node --test tests/kraken-spot-candidate.test.mjs
