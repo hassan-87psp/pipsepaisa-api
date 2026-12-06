@@ -1,0 +1,13 @@
+# Template only; do not enable before production approval.
+[Unit]
+Description=Periodic private PipSePaisa candle archive refresh
+
+[Timer]
+OnBootSec=5min
+OnUnitInactiveSec=5min
+RandomizedDelaySec=30s
+AccuracySec=10s
+Unit=psp-history.service
+
+[Install]
+WantedBy=timers.target
