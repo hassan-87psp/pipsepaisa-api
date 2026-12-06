@@ -7,6 +7,11 @@ on:
       - 'lib/private-chart-access.cjs'
       - 'tests/private-chart-access.test.cjs'
       - 'tests/private-chart-browser.mjs'
+      - 'tests/trusted-indicators.test.mjs'
+      - 'tests/private-history-archive.test.mjs'
+      - 'lib/private-history-archive.mjs'
+      - 'scripts/private-history-collector.mjs'
+      - 'tests/private-history-collector.test.mjs'
       - 'supabase/private-chart-access.sql'
       - '.github/workflows/private-chart-access.yml'
   push:
@@ -17,6 +22,11 @@ on:
       - 'lib/private-chart-access.cjs'
       - 'tests/private-chart-access.test.cjs'
       - 'tests/private-chart-browser.mjs'
+      - 'tests/trusted-indicators.test.mjs'
+      - 'tests/private-history-archive.test.mjs'
+      - 'lib/private-history-archive.mjs'
+      - 'scripts/private-history-collector.mjs'
+      - 'tests/private-history-collector.test.mjs'
       - 'supabase/private-chart-access.sql'
       - '.github/workflows/private-chart-access.yml'
 permissions:
