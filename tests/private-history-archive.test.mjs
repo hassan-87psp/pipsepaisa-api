@@ -14,3 +14,35 @@ test('private collector is opt-in, bounded and cannot write an invalid response'
 
 test('series source cannot change across new timestamps or through a reconfigured identity',()=>{const a=openPrivateArchive({path:':memory:',authorize:()=>true,clock});try{a.ingest(identity,payload([bar(0)]));assert.throws(()=>a.ingest(identity,payload([{...bar(1),source:'other'}])),/source changed/);assert.throws(()=>a.ingest({...identity,upstreamSource:'other'},payload([{...bar(1),source:'other'}])),/source mismatch/);assert.throws(()=>a.readBefore({...identity,upstreamSource:'other'}),/source mismatch/);assert.equal(a.coverage(identity).count,1);}finally{a.close();}});
 test('chart archive read adapter validates live source, chronological boundary and volume provenance',()=>{const a=openPrivateArchive({path:':memory:',authorize:policy,clock});try{a.ingest(identity,payload([bar(0),bar(2)]));const before=Date.parse(bar(3).openTime),anchor={provider:'biquote',instrument:'BIQUOTE:XAUUSD',providerSymbol:'XAUUSD',symbol:'XAUUSD',resolution:'1',priceBasis:'provider-ohlc',source:'fixture',openTime:before};const rows=readCompatibleArchivePage({archive:a,identity,anchor,before});assert.equal(rows.length,2);assert.equal(rows[1].openTime-rows[0].openTime,120000);assert.equal(rows[0].volume,10);assert.equal(rows[0].timeframe,'M1');assert.equal(rows[0].volumeType,'tick');assert.equal(rows[0].actualVolume,null);assert.equal(rows[0].sourceProvenance,'private-provider-archive');for(const changes of [{source:'other'},{source:null},{instrument:'OTHER'},{resolution:'5'},{priceBasis:'midpoint-derived'},{partial:true}])assert.throws(()=>readCompatibleArchivePage({archive:a,identity,anchor:{...anchor,...changes},before}),/incompatible/);assert.throws(()=>readCompatibleArchivePage({archive:{readBefore:()=>[...a.readBefore(identity)].reverse()},identity,anchor,before}),/archive row/);}finally{a.close();}});
+
+test('archive retention and exclusive pages preserve exact newest 12000 bars across restart',()=>{
+ const dir=mkdtempSync(join(tmpdir(),'psp-retention-'));let a;
+ try{
+  const path=join(dir,'private.sqlite'),settings={path,authorize:policy,clock:()=>Date.parse('2026-02-01T00:00:00Z')};
+  a=openPrivateArchive(settings);
+  for(let i=0;i<13000;i+=1000)a.ingest(identity,payload(Array.from({length:1000},(_,j)=>bar(i+j))));
+  const c=a.coverage(identity);
+  assert.equal(c.count,12000);assert.equal(c.earliest,Date.parse(bar(1000).openTime));assert.equal(c.latest,Date.parse(bar(12999).openTime));
+  assert.equal(a.ingest(identity,payload([bar(0)])).retained,12000);
+  a.close();a=openPrivateArchive(settings);
+  let before=Number.MAX_SAFE_INTEGER,seen=[];
+  for(let i=0;i<12;i++){const page=a.readBefore(identity,{before,limit:1000});assert.equal(page.length,1000);before=page[0].openTime;seen.unshift(...page.map(r=>r.openTime));}
+  assert.deepEqual(seen,Array.from({length:12000},(_,i)=>Date.parse(bar(i+1000).openTime)));
+  assert.deepEqual(a.readBefore(identity,{before}),[]);
+  assert.throws(()=>a.readBefore(identity,{limit:1001}),/Invalid archive page/);
+ }finally{a?.close();rmSync(dir,{recursive:true,force:true});}
+});
+test('archive rejects conflicting batches and rolls back when authorization changes before writing',()=>{
+ let permit=true,checks=0,revoke=false;
+ const a=openPrivateArchive({path:':memory:',clock,authorize:()=>permit&&(!revoke||++checks===1)});
+ try{
+  a.ingest(identity,payload([bar(0)]));
+  assert.throws(()=>a.ingest(identity,payload([bar(1),bar(1,2012)])),/Conflicting duplicate/);
+  assert.equal(a.coverage(identity).count,1);
+  revoke=true;assert.throws(()=>a.ingest(identity,payload([bar(2)])),/rights/);
+  revoke=false;assert.equal(a.coverage(identity).count,1);
+  permit=false;assert.throws(()=>a.readBefore(identity),/rights/);
+  permit=true;assert.equal(a.ingest(identity,payload([bar(3)])).inserted,1);
+  assert.deepEqual(a.readBefore(identity).map(r=>r.openTime),[Date.parse(bar(0).openTime),Date.parse(bar(3).openTime)]);
+ }finally{a.close();}
+});
