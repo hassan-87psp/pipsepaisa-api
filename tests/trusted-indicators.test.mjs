@@ -72,3 +72,17 @@ test('history viewport preserves exact visible timestamp and zoom through prepen
  assert.equal(capture(frames([]),{from:0,to:1}),null);
  assert.equal(restore(initial,null),null);
 });
+
+test('date backfill stops at coverage, empty page, cancellation, cooldown or three pages',async()=>{
+ const start=h.indexOf('async function backfillToDate('),end=h.indexOf('function createOlderHistoryCache(',start);
+ assert.ok(start>0&&end>start);
+ const run=vm.runInNewContext(h.slice(start,end)+';backfillToDate');
+ let earliest=1000,calls=0,active=true,blocked=false;
+ const opts={target:800,first:()=>earliest,load:async()=>{calls++;earliest-=100;},current:()=>active,blocked:()=>blocked};
+ assert.equal(await run(opts),'covered');assert.equal(calls,2);
+ earliest=1000;calls=0;assert.equal(await run({...opts,target:100}),'partial');assert.equal(calls,3);
+ earliest=1000;calls=0;assert.equal(await run({...opts,load:async()=>{calls++;}}),'unavailable');assert.equal(calls,1);
+ calls=0;blocked=true;assert.equal(await run(opts),'unavailable');assert.equal(calls,0);
+ blocked=false;assert.equal(await run({...opts,load:async()=>{calls++;active=false;}}),'cancelled');assert.equal(calls,1);
+ active=true;assert.equal(await run({...opts,maxPages:4}),'invalid');
+});
