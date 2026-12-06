@@ -62,3 +62,26 @@ test('read gateway is owner-only, separately display-gated and never mixes live 
  rows=[];assert.equal((await gateway(request)).body.nextBefore,null);
  owner=null;assert.equal((await gateway(request)).status,403);
 });
+
+test('private history service refuses missing display approval and validates HTTP boundary',async()=>{
+ const {createPrivateGoldServer,validateDisplayApproval}=await import('../scripts/gold-history-service.mjs');
+ assert.throws(()=>validateDisplayApproval({version:1,...identity,storageApproved:true,rightsEvidence:'Fixture only storage permission'}),/display approval/);
+ let calls=0;
+ const server=createPrivateGoldServer({read:async({credential,query})=>{calls++;return {status:credential==='Bearer fixture'&&query.symbol==='XAUUSD'?200:403,body:{ok:true}};}});
+ try{
+  await new Promise((resolve,reject)=>{server.once('error',reject);server.listen(0,'127.0.0.1',resolve);});
+  const base='http://127.0.0.1:'+server.address().port,headers={Authorization:'Bearer fixture','Content-Type':'application/json'};
+  const post=(path,body,extra={})=>fetch(base+path,{method:'POST',headers,body:JSON.stringify(body),...extra});
+  assert.equal((await fetch(base+'/gold-history')).status,405);
+  assert.equal((await post('/unknown',{})).status,404);
+  assert.equal((await post('/gold-history',{}, {headers:{'Content-Type':'application/json'}})).status,401);
+  assert.equal((await post('/gold-history',{}, {headers:{...headers,Origin:'https://example.com'}})).status,403);
+  assert.equal((await post('/gold-history',{symbol:'X'.repeat(3000)})).status,413);
+  assert.equal(calls,0);
+  const response=await post('/gold-history',{symbol:'XAUUSD'});assert.equal(response.status,200);assert.equal(response.headers.get('cache-control'),'private, no-store');assert.equal(calls,1);
+ }finally{await new Promise(r=>server.close(r));}
+});
+test('read-only archive can reopen imported data without allowing writes',()=>{
+ const folder=mkdtempSync(join(tmpdir(),'psp-gold-read-')),path=join(folder,'archive.sqlite'),opts={path,identity,authorize:()=>true,clock};let db;
+ try{db=openGoldHistory(opts);db.ingest([row('20260101 000000')]);db.close();db=openGoldHistory({...opts,readOnly:true});assert.equal(db.coverage().count,1);assert.throws(()=>db.ingest([row('20260101 000100')]),/read-only/);}finally{db?.close();rmSync(folder,{recursive:true,force:true});}
+});

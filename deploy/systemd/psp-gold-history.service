@@ -1,0 +1,32 @@
+# Template only; do not install without documented storage/display rights and an imported archive.
+[Unit]
+Description=PipSePaisa private Gold history read service
+After=network-online.target
+Wants=network-online.target
+ConditionPathExists=/var/lib/psp-gold-history/approval.json
+ConditionPathExists=/var/lib/psp-gold-history/gold-histdata-bid.sqlite
+
+[Service]
+Type=simple
+User=psp-gold-history
+Group=psp-gold-history
+WorkingDirectory=/opt/psp-history
+UMask=0077
+ExecStart=/usr/bin/node /opt/psp-history/scripts/gold-history-service.mjs /var/lib/psp-gold-history/approval.json
+Restart=on-failure
+RestartSec=10
+NoNewPrivileges=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectSystem=strict
+ProtectHome=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictSUIDSGID=yes
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+CapabilityBoundingSet=
+LockPersonality=yes
+
+[Install]
+WantedBy=multi-user.target
