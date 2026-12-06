@@ -33,7 +33,10 @@ try{
  await page.screenshot({path:'premium-evidence/white-1440.png'});
  await f.locator('#symbol-open').click();await f.locator('#instrument-search').fill('gold');await f.locator('#symbol-results [data-symbol="XAUUSD"]').waitFor();await page.screenshot({path:'premium-evidence/symbol-search.png'});await f.locator('#symbol-results [data-symbol="XAUUSD"]').click();
  await f.locator('#history-status[data-state="available"]').waitFor({state:'attached',timeout:45000});
- await f.locator('[data-drawing="rectangle"]').click();const area=f.locator('#chart');
+ const area=f.locator('#chart');
+ await area.click({button:'right',position:{x:180,y:130}});await f.locator('#chart-context').waitFor();assert.equal(await f.locator('#context-horizontal').isVisible(),true);await f.locator('#context-horizontal').click();await page.waitForFunction(()=>window.fixtureRows.length===1&&window.fixtureRows[0].kind==='horizontal');await f.locator('#draw-undo').click();await page.waitForFunction(()=>window.fixtureRows.length===0);
+ await area.click({button:'right',position:{x:180,y:130}});await f.locator('#context-fit').click();assert.equal(await f.locator('#chart-context').isVisible(),false);await area.click({button:'right',position:{x:180,y:130}});await f.locator('#context-latest').click();await area.click({button:'right',position:{x:180,y:130}});await f.locator('#context-back').click();await area.click({button:'right',position:{x:180,y:130}});await f.locator('#context-forward').click();await area.click({button:'right',position:{x:180,y:130}});await page.keyboard.press('Escape');assert.equal(await f.locator('#chart-context').isVisible(),false);assert.equal(await page.evaluate(()=>window.fixtureRows.length),0);console.log('PASS chart context actions, horizontal level, undo, navigation and Escape');
+ await f.locator('[data-drawing="rectangle"]').click();
  const overlay=f.locator('#chart canvas[aria-hidden="true"]');const empty=await overlay.evaluate(c=>c.toDataURL());
  await area.click({position:{x:180,y:130}});const box=await area.boundingBox();await page.mouse.move(box.x+320,box.y+240);
  await overlay.evaluate(c=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));
@@ -43,6 +46,7 @@ try{
  await page.waitForFunction(()=>window.fixtureRows.length===1);
  const before=(await page.evaluate(()=>window.fixtureRows))[0];
  const picker=f.locator('#draw-select');await f.locator('#drawing-floating').waitFor();assert.equal(await picker.inputValue(),before.id);await page.screenshot({path:'premium-evidence/rectangle-selected.png'});
+ await area.click({button:'right',position:{x:250,y:185}});await f.locator('#context-lock').waitFor();await page.screenshot({path:'premium-evidence/drawing-context.png'});await f.locator('#context-lock').click();await page.waitForFunction(()=>window.fixtureRows[0]?.style?.locked===true);await area.click({button:'right',position:{x:250,y:185}});assert.equal(await f.locator('#context-lock').innerText(),'Unlock drawing');await f.locator('#context-lock').click();await page.waitForFunction(()=>window.fixtureRows[0]?.style?.locked===false);console.log('PASS drawing context lock and unlock');
  const rect=await area.boundingBox();assert.ok(rect);
  const drag=async(x,y,dx,dy)=>{await page.mouse.move(rect.x+x,rect.y+y);await page.mouse.down();await page.mouse.move(rect.x+x+dx,rect.y+y+dy,{steps:8});await page.mouse.up();};
  const writes=await page.evaluate(()=>window.fixtureWrites);
