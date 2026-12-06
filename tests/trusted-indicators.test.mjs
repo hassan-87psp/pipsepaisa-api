@@ -1,3 +1,5 @@
+import './private-history-collector.test.mjs';
+import './private-history-archive.test.mjs';
 import test from 'node:test';import assert from 'node:assert/strict';import vm from 'node:vm';import {renderWorkspace} from '../api/private-chart.js';
 const h=renderWorkspace('https://www.pipsepaisa.com','test-nonce');const start=h.indexOf('const INDICATOR_DEFS='),end=h.indexOf('const trustedIndicators=new Map()',start);assert.ok(start>0&&end>start);const ctx=vm.runInNewContext(h.slice(start,end)+';({calculateIndicator,calculateIndicatorPlots,INDICATOR_DEFS})');const calc=ctx.calculateIndicator,plots=ctx.calculateIndicatorPlots;
 const rows=[1,2,3,7,5,8].map((close,i)=>({time:i+1,close,high:close+1,low:close-0.5}));const values=(a)=>Array.from(a,p=>p.value);const close=(a,b)=>assert.ok(Math.abs(a-b)<1e-9,a+' != '+b);
@@ -38,3 +40,135 @@ test('per-tool defaults strip object content and timeframe visibility is opt-in'
 
 test('coordinate translation preserves all offsets and rejects invalid inputs',()=>{const start=h.indexOf('const drawingArities='),end=h.indexOf('function mountSessionDrawings(',start);const translate=vm.runInNewContext(h.slice(start,end)+';translateDrawingPoints');const p=[{time:1000,price:2000},{time:1300,price:2010}],q=translate(p,60,1.25);assert.equal(q[0].time,1060);assert.equal(q[1].time,1360);close(q[1].price-q[0].price,10);assert.equal(translate(p,-1000,0),null);assert.equal(translate(p,0,-2001),null);assert.equal(translate(p,.5,0),null);});
 test('cloud queue coalesces only superseded snapshots, preserves latest dirty state and retries',async()=>{const start=h.indexOf('const arities=Object.freeze('),end=h.indexOf('window.PSPCloudDrawings=',start);assert.ok(start>0&&end>start);const create=vm.runInNewContext(h.slice(start,end)+';createCloudDrawingSession');let writes=[],fail=false,release;const first=new Promise(r=>{release=r});const statuses=[];const client={load:async()=>[],save:async(symbol,resolution,rows)=>{writes.push({symbol,rows});if(writes.length===1)await first;if(fail)throw Error('fixture failed');},close(){}};const session=create({client,onStatus:s=>statuses.push(s)}),row=n=>[{id:'r',kind:'horizontal',points:[{time:1000,price:n}],color:'#2962ff'}];await session.open('XAUUSD','1');const a=session.replace(row(100));await Promise.resolve();const b=session.replace(row(101)),c=session.replace(row(102));release();await Promise.all([a,b,c]);assert.equal(writes.length,2);assert.equal(writes[1].rows[0].points[0].price,102);assert.equal(statuses.at(-1),'Cloud saved');fail=true;await assert.rejects(session.replace(row(103)),/fixture failed/);await session.flush();assert.equal(statuses.at(-1),'Unsaved drawings');assert.equal(session.rows()[0].points[0].price,103);fail=false;await session.retry();assert.equal(writes.at(-1).rows[0].points[0].price,103);assert.equal(statuses.at(-1),'Cloud saved');session.close();});
+
+test('deep chart capacity keeps provider page bounded and preserves 12000 actual fixture rows',async()=>{const start=h.indexOf('const intervals=Object.freeze('),end=h.indexOf('function retryDelayMs(',start);assert.ok(start>0&&end>start);const {createIncrementalEngine,historyCaps,historyRequestCap,reconcileHistory}=vm.runInNewContext(h.slice(start,end)+';({createIncrementalEngine,historyCaps,historyRequestCap,reconcileHistory})');assert.equal(historyRequestCap,1000);assert.equal(historyCaps['1m'],12000);assert.equal(historyCaps['1d'],5000);const engine=createIncrementalEngine({symbol:'XAUUSD',resolution:'1'});const bars=Array.from({length:12000},(_,i)=>({openTime:(i+1)*60000,closeTime:(i+2)*60000-1,open:100,high:101,low:99,close:100,isOpen:false,provider:'biquote',instrument:'BIQUOTE:XAUUSD',providerSymbol:'XAUUSD',symbol:'XAUUSD',resolution:'1'}));engine.replace(bars.slice(-1000));for(let i=11000;i>0;i-=1000)engine.replace(reconcileHistory(engine.rows(),bars.slice(i-1000,i),'1'));assert.equal(engine.rows().length,12000);assert.equal(engine.rows()[0].openTime,60000);assert.equal(engine.rows().at(-1).openTime,720000000);assert.throws(()=>engine.replace([...bars.slice(0,11999),{...bars.at(-1),provider:'other'}]),/Invalid candle history/);assert.equal(engine.rows().length,12000);const a=h.indexOf('function createFrameScheduler('),b=h.indexOf('Object.defineProperty(globalThis,\'PSPChartCore\'',a);const scheduler=vm.runInNewContext(h.slice(a,b)+';createFrameScheduler');let rendered=[];const frame=scheduler({limit:12000,set:v=>rendered=v.slice(),update:()=>{}});frame.reset(bars.map(r=>({time:r.openTime/1000,close:r.close})));assert.equal(frame.size(),12000);assert.equal(frame.findTime(600).time,600);assert.equal(frame.findTime(601),undefined);frame.push({time:720060,close:100});assert.equal(frame.size(),12000);assert.equal(frame.at(0).time,120);assert.equal(rendered.length,12000);assert.equal(rendered.at(-1).time,720060);});
+
+test('historical boundary negative cache expires, separates sources and bounds entries',()=>{
+ const start=h.indexOf('function createOlderHistoryCache('),end=h.indexOf('function createLiveChartController(',start);
+ assert.ok(start>0&&end>start);
+ const create=vm.runInNewContext(h.slice(start,end)+';createOlderHistoryCache');
+ let now=1000;const cache=create(()=>now),a=cache.key('XAUUSD','1',60000,'biquote','source-a'),b=cache.key('XAUUSD','1',60000,'biquote','source-b');
+ cache.set(a,'unavailable');assert.equal(cache.get(a),'unavailable');assert.equal(cache.get(b),null);
+ now+=59999;assert.equal(cache.get(a),'unavailable');now++;assert.equal(cache.get(a),null);
+ cache.set(a,'exhausted');now+=299999;assert.equal(cache.get(a),'exhausted');now++;assert.equal(cache.get(a),null);
+ cache.set(a,'exhausted');cache.set(a,'loaded');assert.equal(cache.get(a),null);
+ cache.set(a,'session-limit');assert.equal(cache.get(a),null);
+ cache.set(a,'exhausted');for(let i=0;i<64;i++)cache.set('boundary-'+i,'unavailable');
+ assert.equal(cache.get(a),null);assert.equal(cache.get('boundary-63'),'unavailable');
+ cache.clear();assert.equal(cache.get('boundary-63'),null);
+});
+
+test('history viewport preserves exact visible timestamp and zoom through prepend and trimming',()=>{
+ const start=h.indexOf('function captureHistoryViewport('),end=h.indexOf('function createFrameScheduler(',start);
+ assert.ok(start>0&&end>start);
+ const {captureHistoryViewport:capture,restoreHistoryViewport:restore}=vm.runInNewContext(h.slice(start,end)+';({captureHistoryViewport,restoreHistoryViewport})');
+ const frames=times=>({size:()=>times.length,at:i=>({time:times[i]})});
+ const initial=frames([100,200,300,400,500,600]);
+ const anchor=capture(initial,{from:1.25,to:4.75});assert.equal(anchor.time,400);
+ const result=restore(frames([0,50,100,200,300,400,500,600]),anchor);assert.equal(result.from,3.25);assert.equal(result.to,6.75);
+ const trimmed=restore(frames([300,400,500,600,700]),anchor);assert.equal(trimmed.from,-.75);assert.equal(trimmed.to,2.75);
+ assert.equal(restore(frames([500,600]),anchor),null);
+ assert.equal(capture(initial,{from:2,to:1}),null);
+ assert.equal(capture(frames([]),{from:0,to:1}),null);
+ assert.equal(restore(initial,null),null);
+});
+
+test('date backfill stops at coverage, empty page, cancellation, cooldown or three pages',async()=>{
+ const start=h.indexOf('async function backfillToDate('),end=h.indexOf('function createOlderHistoryCache(',start);
+ assert.ok(start>0&&end>start);
+ const run=vm.runInNewContext(h.slice(start,end)+';backfillToDate');
+ let earliest=1000,calls=0,active=true,blocked=false;
+ const opts={target:800,first:()=>earliest,load:async()=>{calls++;earliest-=100;},current:()=>active,blocked:()=>blocked};
+ assert.equal(await run(opts),'covered');assert.equal(calls,2);
+ earliest=1000;calls=0;assert.equal(await run({...opts,target:100}),'partial');assert.equal(calls,3);
+ earliest=1000;calls=0;assert.equal(await run({...opts,load:async()=>{calls++;}}),'unavailable');assert.equal(calls,1);
+ calls=0;blocked=true;assert.equal(await run(opts),'unavailable');assert.equal(calls,0);
+ blocked=false;assert.equal(await run({...opts,load:async()=>{calls++;active=false;}}),'cancelled');assert.equal(calls,1);
+ active=true;assert.equal(await run({...opts,maxPages:4}),'invalid');
+});
+
+test('provider outage failover requires a qualified compatible standby and explicit acceptance',()=>{
+ const start=h.indexOf('/* Step 05. Bounded observed quality'),end=h.indexOf('/* Generic chart rendering helpers',start);
+ assert.ok(start>0&&end>start);
+ const {createSelector}=vm.runInNewContext(h.slice(start,end)+';globalThis.PSPProviderSelection');
+ let now=100000;
+ const contract={instrument:'TEST:FX',assetClass:'forex',marketType:'spot',contractType:'spot',currency:'USD',quoteBasis:'midpoint-derived',historyBasis:'provider-ohlc',precision:5,session:'24x5'};
+ const observation=(p,quality='healthy')=>({provider:p,instrument:p+':FX',quality,sampleCount:40,observationMs:20000,recoveredMs:null,ageMs:10,clockQuality:{confidence:'estimated'},estimatedDelay:{median:10},rolling:{invalid:0,outOfOrder:0,overflow:0,stale:0},uptime:1,completeness:1,history:{available:true,invalid:0,duplicates:0,coverage:1}});
+ const candidate=(p,quality='healthy',c=contract)=>({provider:p,instrument:p+':FX',alias:'FX',contract:c,observation:observation(p,quality)});
+ let deny=false;
+ const s=createSelector({clock:()=>now,mono:()=>now,authorize:x=>!deny||x.provider!=='b'});
+ const a=candidate('a'),b=candidate('b');
+ assert.equal(s.evaluate(contract,[a]).selected,'a');
+ let d=s.evaluate(contract,[candidate('a','stale'),b]);
+ assert.equal(d.reason,'qualified-outage-failover');assert.equal(d.selected,'a');assert.equal(d.candidate,'b');assert.equal(d.proposed,true);
+ assert.equal(s.commit(contract,d,()=>false),false);
+ deny=true;d=s.evaluate(contract,[candidate('a','stale'),b]);assert.equal(d.proposed,false);
+ deny=false;d=s.evaluate(contract,[candidate('a','stale'),candidate('b','healthy',{...contract,marketType:'cfd'})]);assert.equal(d.proposed,false);
+ d=s.evaluate(contract,[candidate('a','stale'),candidate('b','warming-up')]);assert.equal(d.proposed,false);
+ d=s.evaluate(contract,[candidate('a','closed-market'),b]);assert.equal(d.proposed,false);
+ d=s.evaluate(contract,[candidate('a','disconnected'),b]);assert.equal(s.commit(contract,d,()=>true),true);
+ assert.equal(s.evaluate(contract,[a,b]).selected,'b');
+ d=s.evaluate(contract,[a,candidate('b','error')]);assert.equal(d.candidate,'a');assert.equal(s.commit(contract,d,()=>true),true);
+ assert.equal(s.evaluate(contract,[a,b]).selected,'a');s.dispose();
+});
+
+test('drawing selection follows visible shape boundaries, interiors and extended rays',()=>{
+ const start=h.indexOf('function drawingShapeHit('),end=h.indexOf('function drawChartGeometry(',start);
+ assert.ok(start>0&&end>start);
+ const hit=vm.runInNewContext(h.slice(start,end)+';drawingShapeHit');
+ const p=(x,y)=>({x,y}),outline={fillVisible:false},filled={fillVisible:true},none={fillVisible:false,borderVisible:false};
+ assert.equal(hit('rotated-rectangle',[p(50,50),p(100,100),p(20,80)],p(105,95),filled,1),false);
+ assert.equal(hit('rotated-rectangle',[p(50,50),p(100,100),p(20,80)],p(45,105),filled,1),true);
+ assert.equal(hit('circle',[p(50,50),p(90,50)],p(50,50),outline,1),false);
+ assert.equal(hit('circle',[p(50,50),p(90,50)],p(50,50),filled,1),true);
+ assert.equal(hit('circle',[p(50,50),p(90,50)],p(90,50),outline,1),true);
+ assert.equal(hit('ellipse',[p(10,10),p(110,70)],p(12,12),filled,1),false);
+ assert.equal(hit('ellipse',[p(10,10),p(110,70)],p(60,40),outline,1),false);
+ assert.equal(hit('ellipse',[p(10,10),p(110,70)],p(60,10),outline,1),true);
+ const triangle=[p(0,0),p(80,0),p(40,80)];
+ assert.equal(hit('triangle',triangle,p(40,25),filled,1),true);
+ assert.equal(hit('triangle',triangle,p(40,25),none,1),false);
+ assert.equal(hit('polygon',[p(0,0),p(100,0),p(100,100),p(0,100)],p(50,50),filled,1),true);
+ assert.equal(hit('ray',[p(10,10),p(20,20)],p(100,100),{},1),true);
+ assert.equal(hit('ray',[p(10,10),p(20,20)],p(0,0),{},1),false);
+ assert.equal(hit('extended',[p(10,10),p(20,20)],p(0,0),{},1),true);
+ assert.equal(hit('extended',[p(10,10),p(20,20)],p(100,50),{},1),false);
+});
+
+test('late cloud read cannot replace a newer drawing session for the same key',async()=>{
+ const start=h.indexOf('const arities=Object.freeze('),end=h.indexOf('window.PSPCloudDrawings=',start);
+ const create=vm.runInNewContext(h.slice(start,end)+';createCloudDrawingSession');
+ const reads=[],statuses=[],row=n=>[{id:'r',kind:'horizontal',points:[{time:1000,price:n}],color:'#2962ff'}];
+ const session=create({client:{load:()=>new Promise((resolve,reject)=>reads.push({resolve,reject})),save:async()=>{},close(){}},onStatus:s=>statuses.push(s)});
+ const a=session.open('XAUUSD','1');await Promise.resolve();
+ const b=session.open('XAUUSD','1');await Promise.resolve();
+ assert.equal(reads.length,2);reads[1].resolve(row(200));await b;reads[0].resolve(row(100));await a;
+ assert.equal(session.rows()[0].points[0].price,200);
+ const c=session.open('XAUUSD','1');await Promise.resolve();const d=session.open('XAUUSD','1');await Promise.resolve();
+ reads[3].resolve(row(300));await d;reads[2].reject(Error('stale error'));await c;
+ assert.equal(session.rows()[0].points[0].price,300);assert.equal(statuses.at(-1),'Cloud saved');session.close();
+});
+test('empty undo never deletes a restored drawing and remote changes invalidate old undo history',async()=>{
+ const start=h.indexOf('const drawingArities='),end=h.indexOf('function mountSessionDrawings(',start);
+ const create=vm.runInNewContext(h.slice(start,end)+';createDrawingSession',{crypto:{randomUUID:()=> 'new-id'},document:{getElementById:()=>({textContent:''})}});
+ const row=n=>[{id:'saved',kind:'horizontal',points:[{time:1000,price:n}],color:'#2962ff'}];
+ let remote=row(100),writes=0;
+ const s=create();s.setCloud({open:async()=>JSON.parse(JSON.stringify(remote)),replace:async()=>{writes++;},close(){}});
+ s.open('XAUUSD','1');await Promise.resolve();assert.equal(s.ready(),true);
+ s.undo();assert.equal(s.rows().length,1);assert.equal(writes,0);
+ s.patch('saved',{color:'#ffffff'});assert.equal(writes,1);
+ s.open('EURUSD','1');await Promise.resolve();remote=row(200);s.open('XAUUSD','5');await Promise.resolve();
+ s.undo();assert.equal(s.rows()[0].points[0].price,200);assert.equal(writes,1);
+ s.close();assert.equal(s.ready(),false);assert.equal(s.rows().length,0);
+});
+
+test('Aroon, CMO, Vortex and TRIX have independent numerical references and correct warmup',()=>{
+ const trend=Array.from({length:50},(_,i)=>({time:i+1,close:100+i,high:101+i,low:99+i}));
+ const a=plots(trend,'Aroon',3);assert.equal(a[0].points[0].time,4);close(a[0].points[0].value,100);close(a[1].points[0].value,0);
+ const down=trend.map((r,i)=>({time:r.time,close:200-i,high:201-i,low:199-i}));close(plots(down,'Aroon',3)[1].points[0].value,100);
+ const cmo=calc(rows,'CMO',3);assert.equal(cmo[0].time,4);close(cmo[0].value,100);close(cmo[1].value,100*(5-2)/7);close(calc(down,'CMO',3)[0].value,-100);
+ const vi=plots(trend,'Vortex',3);assert.equal(vi[0].points[0].time,4);close(vi[0].points[0].value,1.5);close(vi[1].points[0].value,.5);
+ const tx=calc(trend,'TRIX',3);assert.equal(tx[0].time,8);close(tx[0].value,100/103);
+ const flat=trend.map(r=>({...r,close:100,high:100,low:100}));close(calc(flat,'CMO',3)[0].value,0);close(calc(flat,'TRIX',3)[0].value,0);assert.equal(plots(flat,'Vortex',3)[0].points.length,0);
+ for(const k of ['Aroon','CMO','Vortex','TRIX'])assert.equal(calc(trend.slice(0,2),k,3).length,0,k);
+});
