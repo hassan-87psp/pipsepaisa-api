@@ -76,7 +76,7 @@ try{
   for(const p of (kind==='long-position'?[{x:180,y:210},{x:300,y:130},{x:245,y:290}]:kind==='short-position'?[{x:180,y:210},{x:300,y:290},{x:245,y:130}]:[{x:180,y:135},{x:300,y:225},{x:245,y:290}]).slice(0,n))await area.click({position:p});
   await page.waitForFunction(k=>window.fixtureRows.some(r=>r.kind===k),kind);
   const actual=await page.evaluate(k=>window.fixtureRows.find(r=>r.kind===k),kind);assert.equal(actual.points.length,n);assert.ok(actual.points.every(p=>Number.isFinite(p.price)&&Number.isSafeInteger(p.time)));
-  if(['info-line','trend-angle','disjoint-channel','flat-channel','regression-trend','fib-time-zones','fib-fan','pitchfork'].includes(kind)){await page.mouse.move(box.x+181,box.y+136);await area.click({position:{x:181,y:136}});await page.keyboard.press('Escape');await f.locator('#draw-select').selectOption(actual.id);}
+  if(['info-line','trend-angle','disjoint-channel','flat-channel','regression-trend','fib-time-zones','fib-fan','pitchfork'].includes(kind)){await page.mouse.move(box.x+181,box.y+136);await area.click({position:{x:181,y:136}});await page.keyboard.press('Escape');await f.locator('#tree-open').click();await f.locator('.tree-item[data-object-id="'+actual.id+'"] button').first().click();assert.equal(await f.locator('#draw-select').inputValue(),actual.id);await f.locator('#side-close').click();}
   await f.locator('#floating-delete').click();await page.waitForFunction(k=>!window.fixtureRows.some(r=>r.kind===k),kind);
   console.log('PASS actual drawing tool anchors/persistence',kind);
  }
