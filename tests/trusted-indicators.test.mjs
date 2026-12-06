@@ -189,3 +189,17 @@ test('opt-in 100k candle capacity keeps 1000-row pages and default live limits',
  assert.equal(frame.findTime(600).time,600);frame.push({time:6000060,close:100});
  assert.equal(frame.size(),100000);assert.equal(frame.at(0).time,120);assert.equal(rendered.at(-1).time,6000060);
 });
+
+
+test('timeframe refresh skips identical OHLC but repaints corrections and restores only target viewport',()=>{
+ const start=h.indexOf('function sameChartHistory('),end=h.indexOf('function createLiveChartController(',start);assert.ok(start>0&&end>start);
+ const {sameChartHistory,paintHistory}=vm.runInNewContext(h.slice(start,end)+';({sameChartHistory,paintHistory})');
+ const rows=[{openTime:60000,open:100,high:102,low:99,close:101},{openTime:120000,open:101,high:103,low:100,close:102}];
+ const refreshed=rows.map(r=>({...r,providerClosed:true}));
+ const corrected=[rows[0],{...rows[1],close:103}];
+ const calls=[],chart={setCandles:r=>calls.push(['set',r]),refreshCandles:r=>calls.push(['refresh',r]),restoreViewport:v=>calls.push(['viewport',v])};
+ assert.equal(sameChartHistory(rows,refreshed),true);assert.equal(paintHistory(chart,refreshed,{sameSeries:true,previous:rows}),'unchanged');assert.equal(calls.length,0);
+ assert.equal(sameChartHistory(rows,corrected),false);assert.equal(paintHistory(chart,corrected,{sameSeries:true,previous:rows}),'painted');assert.equal(calls[0][0],'refresh');
+ const anchor={time:120,index:1,from:0,to:4};assert.equal(paintHistory(chart,rows,{sameSeries:false,previous:rows,viewport:anchor}),'painted');assert.equal(calls[1][0],'set');assert.equal(calls[2][1],anchor);
+ assert.equal(sameChartHistory(rows,rows.slice(1)),false);assert.equal(sameChartHistory(rows,null),false);assert.equal(sameChartHistory(rows,[rows[1],rows[0]]),false);
+});
