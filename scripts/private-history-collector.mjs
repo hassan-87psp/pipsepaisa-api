@@ -9,9 +9,9 @@ export function validateCollectorConfig(raw){
  if(!raw||raw.version!==1||!Array.isArray(raw.series)||!raw.series.length||raw.series.length>7)throw Error('Config must contain 1–7 approved series');
  const seen=new Set();
  const series=raw.series.map(r=>{
-  if(!r||r.provider!=='biquote'||typeof r.symbol!=='string'||!/^[A-Z0-9._-]{1,32}$/.test(r.symbol)||!Object.hasOwn(nativeWidths,r.interval)||typeof r.series!=='string'||!/^[A-Za-z0-9._:-]{1,100}$/.test(r.series)||r.approved!==true||typeof r.rightsEvidence!=='string'||r.rightsEvidence.trim().length<12||r.rightsEvidence.length>1000)throw Error('Explicit rights approval and evidence required for each series');
+  if(!r||r.provider!=='biquote'||typeof r.symbol!=='string'||!/^[A-Z0-9._-]{1,32}$/.test(r.symbol)||!Object.hasOwn(nativeWidths,r.interval)||typeof r.series!=='string'||!/^[A-Za-z0-9._:-]{1,100}$/.test(r.series)||typeof r.upstreamSource!=='string'||!r.upstreamSource.trim()||r.upstreamSource.trim()!==r.upstreamSource||r.upstreamSource.length>120||r.approved!==true||typeof r.rightsEvidence!=='string'||r.rightsEvidence.trim().length<12||r.rightsEvidence.length>1000)throw Error('Explicit rights approval and evidence required for each series');
   const key=JSON.stringify([r.provider,r.symbol,r.interval,r.series]);if(seen.has(key))throw Error('Duplicate approved series');seen.add(key);
-  return Object.freeze({provider:r.provider,symbol:r.symbol,interval:r.interval,series:r.series});
+  return Object.freeze({provider:r.provider,symbol:r.symbol,interval:r.interval,series:r.series,upstreamSource:r.upstreamSource});
  });
  return Object.freeze(series);
 }
@@ -26,7 +26,7 @@ export function prepareCollector(configPath){
  const cfg=JSON.parse(readFileSync(configPath,'utf8')),series=validateCollectorConfig(cfg);
  const path=join(folder,'history.sqlite');
  for(const name of [path,path+'-wal',path+'-shm']){try{privatePath(name,'file');}catch(e){if(e.code!=='ENOENT')throw e;}}
- const authorize=k=>series.some(r=>r.provider===k.provider&&r.symbol===k.symbol&&r.interval===k.interval&&r.series===k.series);
+ const authorize=k=>series.some(r=>r.provider===k.provider&&r.symbol===k.symbol&&r.interval===k.interval&&r.series===k.series&&r.upstreamSource===k.upstreamSource);
  return {path,series,authorize};
 }
 export async function runCollector({archive,series,authorize,collect=false,fetcher=fetch,signal,pause=ms=>sleep(ms)}){
