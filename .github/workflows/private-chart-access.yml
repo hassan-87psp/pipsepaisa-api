@@ -42,7 +42,7 @@ jobs:
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
         with:
           node-version: '22'
-      - run: node --test tests/private-chart-access.test.cjs tests/trusted-indicators.test.mjs
+      - run: node --test tests/private-chart-access.test.cjs tests/trusted-indicators.test.mjs tests/private-history-archive.test.mjs tests/private-history-collector.test.mjs tests/kraken-spot-candidate.test.mjs
       - run: npm install --no-save --ignore-scripts --no-audit --no-fund playwright@1.51.1
       - run: npx playwright install --with-deps chromium
       - run: node tests/private-chart-browser.mjs
