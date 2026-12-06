@@ -38,3 +38,39 @@ test('per-tool defaults strip object content and timeframe visibility is opt-in'
 
 test('coordinate translation preserves all offsets and rejects invalid inputs',()=>{const start=h.indexOf('const drawingArities='),end=h.indexOf('function mountSessionDrawings(',start);const translate=vm.runInNewContext(h.slice(start,end)+';translateDrawingPoints');const p=[{time:1000,price:2000},{time:1300,price:2010}],q=translate(p,60,1.25);assert.equal(q[0].time,1060);assert.equal(q[1].time,1360);close(q[1].price-q[0].price,10);assert.equal(translate(p,-1000,0),null);assert.equal(translate(p,0,-2001),null);assert.equal(translate(p,.5,0),null);});
 test('cloud queue coalesces only superseded snapshots, preserves latest dirty state and retries',async()=>{const start=h.indexOf('const arities=Object.freeze('),end=h.indexOf('window.PSPCloudDrawings=',start);assert.ok(start>0&&end>start);const create=vm.runInNewContext(h.slice(start,end)+';createCloudDrawingSession');let writes=[],fail=false,release;const first=new Promise(r=>{release=r});const statuses=[];const client={load:async()=>[],save:async(symbol,resolution,rows)=>{writes.push({symbol,rows});if(writes.length===1)await first;if(fail)throw Error('fixture failed');},close(){}};const session=create({client,onStatus:s=>statuses.push(s)}),row=n=>[{id:'r',kind:'horizontal',points:[{time:1000,price:n}],color:'#2962ff'}];await session.open('XAUUSD','1');const a=session.replace(row(100));await Promise.resolve();const b=session.replace(row(101)),c=session.replace(row(102));release();await Promise.all([a,b,c]);assert.equal(writes.length,2);assert.equal(writes[1].rows[0].points[0].price,102);assert.equal(statuses.at(-1),'Cloud saved');fail=true;await assert.rejects(session.replace(row(103)),/fixture failed/);await session.flush();assert.equal(statuses.at(-1),'Unsaved drawings');assert.equal(session.rows()[0].points[0].price,103);fail=false;await session.retry();assert.equal(writes.at(-1).rows[0].points[0].price,103);assert.equal(statuses.at(-1),'Cloud saved');session.close();});
+
+test('session price alerts trigger only fresh observed crossings, pause and rearm safely',()=>{
+ const start=h.indexOf('function createPriceAlertBook('),end=h.indexOf('const alerts=createPriceAlertBook()',start);
+ assert.ok(start>0&&end>start);
+ const create=vm.runInNewContext(h.slice(start,end)+';createPriceAlertBook');
+ let now=100000,id=0;const book=create({clock:()=>now,makeId:()=>String(++id),maxAlerts:3,maxEvents:2});
+ const quote=(mid,symbol='XAUUSD',live=true,time=++now)=>({mid,symbol,live,providerTime:time});
+ const once=book.create({symbol:'XAUUSD',level:2000,direction:'above'});
+ const repeat=book.create({symbol:'XAUUSD',level:2000,direction:'either',repeat:true});
+ assert.equal(book.observe(quote(2001)).length,0);
+ assert.equal(book.observe(quote(1999)).length,1);
+ assert.equal(book.observe(quote(2000)).length,2);
+ assert.equal(book.rows().find(x=>x.id===once).enabled,false);
+ assert.equal(book.observe(quote(2000)).length,0);
+ assert.equal(book.observe(quote(2001)).length,0);
+ assert.equal(book.observe(quote(1999,'EURUSD')).length,0);
+ assert.equal(book.observe(quote(2001)).length,0);
+ book.observe(quote(1999,'XAUUSD',false));assert.equal(book.observe(quote(2001)).length,0);
+ book.reset();book.observe(quote(1999));now+=16000;assert.equal(book.observe(quote(2001)).length,0);
+ book.setEnabled(once,true);book.observe(quote(1999));assert.equal(book.observe(quote(2001)).length,2);
+ assert.equal(book.history().length,2);
+ assert.equal(book.remove(repeat),true);book.clear();assert.equal(book.rows().length,0);assert.equal(book.history().length,0);
+});
+test('price alert input and stale/out-of-order quote validation',()=>{
+ const start=h.indexOf('function createPriceAlertBook('),end=h.indexOf('const alerts=createPriceAlertBook()',start);
+ const create=vm.runInNewContext(h.slice(start,end)+';createPriceAlertBook');
+ let now=100000;const b=create({clock:()=>now,makeId:()=> 'id',maxAlerts:1});
+ assert.throws(()=>b.create({symbol:'bad symbol',level:1,direction:'above'}),/Invalid/);
+ b.create({symbol:'EURUSD',level:2,direction:'above'});
+ assert.throws(()=>b.create({symbol:'EURUSD',level:3,direction:'below'}),/limit/);
+ const q=(mid,time)=>({symbol:'EURUSD',mid,providerTime:time,live:true});
+ b.observe(q(1,now));assert.equal(b.observe(q(3,now-1)).length,0);
+ assert.equal(b.observe(q(3,now-16000)).length,0);
+ assert.equal(b.observe(q(3,now)).length,0);
+ b.reset();b.observe(q(1,now));assert.equal(b.observe(q(3,now+2000)).length,0);
+});
