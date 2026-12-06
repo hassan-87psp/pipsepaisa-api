@@ -38,3 +38,28 @@ test('per-tool defaults strip object content and timeframe visibility is opt-in'
 
 test('coordinate translation preserves all offsets and rejects invalid inputs',()=>{const start=h.indexOf('const drawingArities='),end=h.indexOf('function mountSessionDrawings(',start);const translate=vm.runInNewContext(h.slice(start,end)+';translateDrawingPoints');const p=[{time:1000,price:2000},{time:1300,price:2010}],q=translate(p,60,1.25);assert.equal(q[0].time,1060);assert.equal(q[1].time,1360);close(q[1].price-q[0].price,10);assert.equal(translate(p,-1000,0),null);assert.equal(translate(p,0,-2001),null);assert.equal(translate(p,.5,0),null);});
 test('cloud queue coalesces only superseded snapshots, preserves latest dirty state and retries',async()=>{const start=h.indexOf('const arities=Object.freeze('),end=h.indexOf('window.PSPCloudDrawings=',start);assert.ok(start>0&&end>start);const create=vm.runInNewContext(h.slice(start,end)+';createCloudDrawingSession');let writes=[],fail=false,release;const first=new Promise(r=>{release=r});const statuses=[];const client={load:async()=>[],save:async(symbol,resolution,rows)=>{writes.push({symbol,rows});if(writes.length===1)await first;if(fail)throw Error('fixture failed');},close(){}};const session=create({client,onStatus:s=>statuses.push(s)}),row=n=>[{id:'r',kind:'horizontal',points:[{time:1000,price:n}],color:'#2962ff'}];await session.open('XAUUSD','1');const a=session.replace(row(100));await Promise.resolve();const b=session.replace(row(101)),c=session.replace(row(102));release();await Promise.all([a,b,c]);assert.equal(writes.length,2);assert.equal(writes[1].rows[0].points[0].price,102);assert.equal(statuses.at(-1),'Cloud saved');fail=true;await assert.rejects(session.replace(row(103)),/fixture failed/);await session.flush();assert.equal(statuses.at(-1),'Unsaved drawings');assert.equal(session.rows()[0].points[0].price,103);fail=false;await session.retry();assert.equal(writes.at(-1).rows[0].points[0].price,103);assert.equal(statuses.at(-1),'Cloud saved');session.close();});
+
+test('provider outage failover requires a qualified compatible standby and explicit acceptance',()=>{
+ const start=h.indexOf('/* Step 05. Bounded observed quality'),end=h.indexOf('/* Generic chart rendering helpers',start);
+ assert.ok(start>0&&end>start);
+ const {createSelector}=vm.runInNewContext(h.slice(start,end)+';globalThis.PSPProviderSelection');
+ let now=100000;
+ const contract={instrument:'TEST:FX',assetClass:'forex',marketType:'spot',contractType:'spot',currency:'USD',quoteBasis:'midpoint-derived',historyBasis:'provider-ohlc',precision:5,session:'24x5'};
+ const observation=(p,quality='healthy')=>({provider:p,instrument:p+':FX',quality,sampleCount:40,observationMs:20000,recoveredMs:null,ageMs:10,clockQuality:{confidence:'estimated'},estimatedDelay:{median:10},rolling:{invalid:0,outOfOrder:0,overflow:0,stale:0},uptime:1,completeness:1,history:{available:true,invalid:0,duplicates:0,coverage:1}});
+ const candidate=(p,quality='healthy',c=contract)=>({provider:p,instrument:p+':FX',alias:'FX',contract:c,observation:observation(p,quality)});
+ let deny=false;
+ const s=createSelector({clock:()=>now,mono:()=>now,authorize:x=>!deny||x.provider!=='b'});
+ const a=candidate('a'),b=candidate('b');
+ assert.equal(s.evaluate(contract,[a]).selected,'a');
+ let d=s.evaluate(contract,[candidate('a','stale'),b]);
+ assert.equal(d.reason,'qualified-outage-failover');assert.equal(d.selected,'a');assert.equal(d.candidate,'b');assert.equal(d.proposed,true);
+ assert.equal(s.commit(contract,d,()=>false),false);
+ deny=true;d=s.evaluate(contract,[candidate('a','stale'),b]);assert.equal(d.proposed,false);
+ deny=false;d=s.evaluate(contract,[candidate('a','stale'),candidate('b','healthy',{...contract,marketType:'cfd'})]);assert.equal(d.proposed,false);
+ d=s.evaluate(contract,[candidate('a','stale'),candidate('b','warming-up')]);assert.equal(d.proposed,false);
+ d=s.evaluate(contract,[candidate('a','closed-market'),b]);assert.equal(d.proposed,false);
+ d=s.evaluate(contract,[candidate('a','disconnected'),b]);assert.equal(s.commit(contract,d,()=>true),true);
+ assert.equal(s.evaluate(contract,[a,b]).selected,'b');
+ d=s.evaluate(contract,[a,candidate('b','error')]);assert.equal(d.candidate,'a');assert.equal(s.commit(contract,d,()=>true),true);
+ assert.equal(s.evaluate(contract,[a,b]).selected,'a');s.dispose();
+});
