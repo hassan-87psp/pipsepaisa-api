@@ -34,3 +34,13 @@ test('explicit rights required; deep archive survives reopen, pages exclusively 
   approved=false;assert.throws(()=>db.coverage(),/rights/);assert.throws(()=>db.ingest(rows),/rights/);
  }finally{db?.close();rmSync(folder,{recursive:true,force:true});}
 });
+
+test('offline importer requires explicit rights and keeps bounded batches',async()=>{
+ const {validateGoldImportApproval,importGoldLines}=await import('../scripts/import-gold-history.mjs');
+ assert.throws(()=>validateGoldImportApproval({version:1,...identity}),/approval/);
+ assert.equal(validateGoldImportApproval({version:1,...identity,storageApproved:true,rightsEvidence:'Fixture only — not a real license'}).symbol,'XAUUSD');
+ const line=row('20260101 000000'),sizes=[];
+ const result=await importGoldLines({lines:Array(5001).fill(line),clock,archive:{ingest(lines){sizes.push(lines.length);return {inserted:0,duplicates:lines.length};},coverage:()=>({count:1})}});
+ assert.deepEqual(sizes,[5000,1]);assert.equal(result.duplicates,5001);
+ const ac=new AbortController();ac.abort();await assert.rejects(importGoldLines({lines:[line],archive:{},signal:ac.signal,clock}),/cancelled/);
+});
