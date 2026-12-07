@@ -63,7 +63,7 @@ try{
  const sizes=[];
  for(const width of [1440,768,390]){
   await page.setViewportSize({width,height:900});await f.locator('#coverage-open').click();await cover.waitFor();
-  assert.match(await f.locator('#history-identity').innerText(),/XAUUSD.*M1/);assert.match(await f.locator('#history-source').innerText(),/biquote/i);assert.equal(Number(await f.locator('#history-loaded').innerText()),Number(await hist.getAttribute('data-available')));assert.match(await f.locator('#history-first').innerText(),/^20/);
+  assert.match(await f.locator('#history-identity').innerText(),/XAUUSD · 1m/);assert.match(await f.locator('#history-source').innerText(),/biquote/i);assert.equal(Number(await f.locator('#history-loaded').innerText()),Number(await hist.getAttribute('data-available')));assert.match(await f.locator('#history-first').innerText(),/^20/);
   const dims=await f.locator('body').evaluate(e=>({scroll:e.scrollWidth,width:e.clientWidth,dialog:document.querySelector('#coverage-dialog').getBoundingClientRect().width,chart:document.querySelector('#chart').clientWidth}));assert.ok(dims.scroll<=dims.width+1&&dims.dialog<=width&&dims.chart>0,JSON.stringify(dims));await page.screenshot({path:'history-interface-evidence/'+width+'-light.png'});await cover.locator('.dialog-close').click();
   await f.locator('#chart-theme').click();assert.equal(await f.locator('body').getAttribute('data-theme'),'dark');await f.locator('#coverage-open').click();await page.screenshot({path:'history-interface-evidence/'+width+'-dark.png'});await cover.locator('.dialog-close').click();await f.locator('#chart-theme').click();sizes.push({width,...dims});
  }
