@@ -1,0 +1,11 @@
+# Install and enable only on the authorized backend server.
+[Unit]
+Description=Resume PipSePaisa centralized historical backfill periodically
+[Timer]
+OnBootSec=2min
+OnUnitInactiveSec=1min
+RandomizedDelaySec=10s
+AccuracySec=5s
+Unit=psp-central-history.service
+[Install]
+WantedBy=timers.target
