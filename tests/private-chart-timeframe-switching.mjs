@@ -48,7 +48,7 @@ try{
  async function waitSeries(id,interval,width){
   await display.filter({hasText:'XAUUSD · '+interval}).waitFor({timeout:45000});
   await f.locator('#displayed-timeframe[data-displayed-resolution="'+id+'"][data-symbol="XAUUSD"]').waitFor({timeout:45000});
-  await f.locator('#history-status[data-first][data-last]').waitFor({timeout:45000});
+  await f.locator('#history-status[data-first][data-last]').waitFor({state:'attached',timeout:45000});
   const data=captured.get(interval);assert.ok(data,'missing genuine provider response '+interval);
   const first=Number(await hist.getAttribute('data-first'));assert.ok(Number.isSafeInteger(first)&&first%(width*1000)===0,'timeframe first boundary '+interval);
   assert.ok(data.bars.some(r=>Date.parse(r.openTime)===first),'first displayed candle absent from genuine response '+interval);
