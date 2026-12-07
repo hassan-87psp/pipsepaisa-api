@@ -203,3 +203,15 @@ test('timeframe refresh skips identical OHLC but repaints corrections and restor
  const anchor={time:120,index:1,from:0,to:4};assert.equal(paintHistory(chart,rows,{sameSeries:false,previous:rows,viewport:anchor}),'painted');assert.equal(calls[1][0],'set');assert.equal(calls[2][1],anchor);
  assert.equal(sameChartHistory(rows,rows.slice(1)),false);assert.equal(sameChartHistory(rows,null),false);assert.equal(sameChartHistory(rows,[rows[1],rows[0]]),false);
 });
+
+
+test('drawing snapshots are reused through idle frames and invalidated on each revision',()=>{
+ const start=h.indexOf('function createDrawingRevisionCache('),end=h.indexOf('function mountSessionDrawings(',start);assert.ok(start>0&&end>start);
+ const create=vm.runInNewContext(h.slice(start,end)+';createDrawingRevisionCache');
+ let revision=0,reads=0,rows=[{id:'a',points:[{time:1,price:100}]}];
+ const cache=create({revision:()=>revision,rows:()=>{reads++;return rows.map(r=>({...r,points:r.points.map(p=>({...p}))}));}});
+ const first=cache();for(let i=0;i<6000;i++)assert.equal(cache(),first);assert.equal(reads,1);
+ rows=[{id:'b',points:[{time:2,price:200}]}];revision++;
+ assert.notEqual(cache(),first);assert.equal(cache()[0].id,'b');assert.equal(reads,2);
+ revision++;rows=[];assert.equal(cache().length,0);assert.equal(reads,3);
+});
