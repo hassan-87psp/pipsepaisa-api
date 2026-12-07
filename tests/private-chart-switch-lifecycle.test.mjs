@@ -24,8 +24,8 @@ function harness(){
  return {controller,requests,pending,subscriptions,paints,displays,quotes,histories,row,advance,flush,range:r=>rangeCb(r),hold:r=>hold=r,older:v=>olderHold=v,fail:r=>fail=r,block:v=>blocked=v,now:()=>clock};
 }
 test('bounded idle preload after active display; cached switch, expiry, global budget',async()=>{const h=harness();try{
- await h.controller.open('XAUUSD','1');assert.equal(h.requests.length,1);assert.equal(h.displays.at(-1).resolution,'1');
- await h.advance(1800);assert.equal(h.requests.length,2);assert.equal(h.requests[1].resolution,'5');assert.equal(h.displays.at(-1).resolution,'1');assert.equal(h.paints.length,1);
+ await h.controller.open('XAUUSD','1');assert.equal(h.requests.length,1);assert.equal(h.displays.at(-1).resolution,'1');const painted=h.paints.length;
+ await h.advance(1800);assert.equal(h.requests.length,2);assert.equal(h.requests[1].resolution,'5');assert.equal(h.displays.at(-1).resolution,'1');assert.equal(h.paints.length,painted,'preload repainted active chart');
  await h.controller.open('XAUUSD','5');assert.equal(h.displays.findLast(d=>d.mode!=='refresh').mode,'memory');await h.advance(1800);assert.equal(h.requests.filter(q=>q.resolution==='60').length,1);
  await h.controller.open('EURUSD','1');const n=h.requests.length;await h.advance(1800);assert.equal(h.requests.length,n,'minute preload budget');
  await h.advance(31000);await h.controller.open('XAUUSD','5');assert.equal(h.displays.findLast(d=>d.mode!=='refresh').mode,'provider','expired cache reused');
