@@ -1,0 +1,30 @@
+name: Gold public candidate structural audit
+on:
+  pull_request:
+    paths:
+      - scripts/audit-hf-gold-candidate.mjs
+      - scripts/stage-hf-gold-candidate.mjs
+      - .github/workflows/hf-gold-candidate-audit.yml
+permissions:
+  contents: read
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '22'
+      - name: Download public candidate and audit without retaining raw data
+        shell: bash
+        run: |
+          set -euo pipefail
+          dir="$(mktemp -d)"
+          chmod 700 "$dir"
+          file="$dir/source.csv"
+          trap 'rm -rf "$dir"' EXIT
+          curl --fail --silent --show-error --location --proto '=https' --proto-redir '=https' --max-redirs 5 --max-time 150 --max-filesize 300000000 --output "$file" 'https://huggingface.co/datasets/ta4500/xauusd/resolve/main/XAUUSD_1m.csv'
+          node scripts/stage-hf-gold-candidate.mjs "$file" "$dir/quarantine.sqlite"
