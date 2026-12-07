@@ -1,0 +1,40 @@
+name: Central symbol enrollment
+on:
+  pull_request:
+    paths:
+      - 'lib/history-central-*.mjs'
+      - 'supabase/history-central-symbol-enrollment.sql'
+      - 'tests/history-central-*'
+      - '.github/workflows/history-central-symbol-enrollment.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  acceptance:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    services:
+      postgres:
+        image: postgres:17.6
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: fixture-only-local
+          POSTGRES_DB: history_fixture
+        ports:
+          - 5432:5432
+        options: --health-cmd "pg_isready -U postgres -d history_fixture" --health-interval 5s --health-timeout 5s --health-retries 12
+    env:
+      PGHOST: 127.0.0.1
+      PGUSER: postgres
+      PGPASSWORD: fixture-only-local
+      PGDATABASE: history_fixture
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: node --check lib/history-central-worker.mjs && node --check lib/history-central-queue-postgres.mjs
+      - run: node --test tests/history-central-symbol-plan.test.mjs
+      - run: psql -X -v ON_ERROR_STOP=1 -f tests/history-central-symbol-enrollment.sql
