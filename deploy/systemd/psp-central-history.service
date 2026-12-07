@@ -1,0 +1,29 @@
+# Deployment template; disabled until rights and independent restoration are accepted.
+[Unit]
+Description=PipSePaisa centralized historical backfill
+Wants=network-online.target
+After=network-online.target
+ConditionPathExists=/etc/psp-central-history/production-approved
+ConditionPathExists=/etc/psp-central-history/runtime.mjs
+ConditionPathExists=/etc/psp-central-history/config.json
+[Service]
+Type=oneshot
+User=psp-history
+Group=psp-history
+Environment=PSP_CENTRAL_HISTORY_ENABLED=1
+WorkingDirectory=/opt/psp-history
+ExecStart=/usr/bin/node /opt/psp-history/scripts/central-history-service.mjs
+TimeoutStartSec=180
+UMask=0077
+NoNewPrivileges=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectSystem=strict
+ProtectHome=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictSUIDSGID=yes
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+CapabilityBoundingSet=
+LockPersonality=yes
