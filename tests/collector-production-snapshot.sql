@@ -1,0 +1,99 @@
+-- Exact read-only production function snapshot, 2026-12-07. No live connection or provider request.
+-- Test-only fixture; never run this file against production.
+\if :{?isolated_collector_fixture}
+\else
+\quit 3
+\endif
+-- psp_gold_archive.collect_tick md5 1b6e3e6c083ab3844f3d4385ba506a89
+CREATE OR REPLACE FUNCTION psp_gold_archive.collect_tick()
+ RETURNS jsonb
+ LANGUAGE plpgsql
+ SET search_path TO 'pg_catalog'
+AS $function$
+declare s record; r record; p jsonb; b jsonb; t timestamptz; o numeric; h numeric; l numeric; c numeric; v bigint; src text; n integer; added integer; total bigint; queued integer:=0; processed integer:=0;
+begin
+ if not pg_try_advisory_xact_lock(77120261207::bigint) then return jsonb_build_object('status','busy');end if;
+ select (select count(*) from psp_gold_archive.candles)+(select count(*) from psp_market_archive.candles) into total;
+ for s in select st.*,case interval_key when '1m' then 60 when '5m' then 300 when '15m' then 900 when '30m' then 1800 when '1h' then 3600 when '4h' then 14400 else 86400 end as width from psp_gold_archive.collection_state st order by interval_key loop
+  if s.pending_id is not null then
+   select status_code,timed_out,error_msg,content into r from net._http_response where id=s.pending_id order by created desc limit 1;
+   if found then
+    added:=0;
+    if r.status_code=200 and not coalesce(r.timed_out,false) and r.content is json object and octet_length(r.content)<=1024000 then
+     p:=r.content::jsonb;
+     if p->>'symbol'='XAUUSD' and p->>'interval'=s.interval_key and jsonb_typeof(p->'bars')='array' then
+      if jsonb_array_length(p->'bars')<=1001 then
+       for b in select value from jsonb_array_elements(p->'bars') loop
+        exit when total>=6300000 or pg_database_size(current_database())>=2000000000;
+        if b->'isOpen' is distinct from 'false'::jsonb or coalesce(b->'partial','false'::jsonb) is distinct from 'false'::jsonb or not coalesce(b->>'openTime' ~ '^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d{1,3})?Z$',false) or not coalesce(pg_input_is_valid(b->>'openTime','timestamp with time zone'),false) or jsonb_typeof(b->'open') is distinct from 'number' or jsonb_typeof(b->'high') is distinct from 'number' or jsonb_typeof(b->'low') is distinct from 'number' or jsonb_typeof(b->'close') is distinct from 'number' then continue;end if;
+        t:=(b->>'openTime')::timestamptz;o:=(b->>'open')::numeric;h:=(b->>'high')::numeric;l:=(b->>'low')::numeric;c:=(b->>'close')::numeric;
+        if t<='2000-01-01'::timestamptz or mod(extract(epoch from t),s.width)<>0 or t+make_interval(secs=>s.width)>now() or least(o,h,l,c)<=0 or greatest(o,h,l,c)>=1000000 or h<greatest(o,l,c) or l>least(o,h,c) then continue;end if;
+        v:=null;if jsonb_typeof(b->'tickVolume')='number' and pg_input_is_valid(b->>'tickVolume','bigint') then v:=(b->>'tickVolume')::bigint;if v<0 then continue;end if;end if;
+        src:=case when jsonb_typeof(b->'source')='string' and char_length(b->>'source') between 1 and 120 then b->>'source' else 'not-reported' end;
+        insert into psp_gold_archive.candles(interval_key,open_time,open_price,high_price,low_price,close_price,tick_volume,upstream_source) values(s.interval_key,t,o,h,l,c,v,src) on conflict do nothing;
+        get diagnostics n=row_count;added:=added+n;total:=total+n;
+       end loop;
+       update psp_gold_archive.collection_state set pending_id=null,last_result_at=now(),last_status=case when total>=6300000 or pg_database_size(current_database())>=2000000000 then 'storage-cap' else 'ok' end,inserted_last=added where interval_key=s.interval_key;
+      else update psp_gold_archive.collection_state set pending_id=null,last_result_at=now(),last_status='invalid-count',inserted_last=0 where interval_key=s.interval_key;end if;
+     else update psp_gold_archive.collection_state set pending_id=null,last_result_at=now(),last_status='invalid-series',inserted_last=0 where interval_key=s.interval_key;end if;
+    else update psp_gold_archive.collection_state set pending_id=null,last_result_at=now(),last_status='http-error',inserted_last=0 where interval_key=s.interval_key;end if;
+    processed:=processed+1;
+   elsif s.requested_at<now()-interval '10 minutes' then
+    update psp_gold_archive.collection_state set pending_id=null,last_result_at=now(),last_status='response-timeout',inserted_last=0 where interval_key=s.interval_key;
+   end if;
+  end if;
+  if total<6300000 and pg_database_size(current_database())<2000000000 and (s.requested_at is null or s.requested_at<=now()-make_interval(secs=>greatest(300,s.width))) and exists(select 1 from psp_gold_archive.collection_state where interval_key=s.interval_key and pending_id is null) then
+   update psp_gold_archive.collection_state set pending_id=net.http_get(url:='https://biquote.io/api/XAUUSD/ohlc',params:=jsonb_build_object('interval',s.interval_key,'limit','1000'),timeout_milliseconds:=10000),requested_at=now() where interval_key=s.interval_key;queued:=queued+1;
+  end if;
+ end loop;
+ return jsonb_build_object('queued',queued,'processed',processed,'total',total,'storage_cap',total>=6300000 or pg_database_size(current_database())>=2000000000);
+end $function$;
+
+-- psp_market_archive.collect_tick md5 4b7f052291e2b54c0b898c71a60d73af
+CREATE OR REPLACE FUNCTION psp_market_archive.collect_tick()
+ RETURNS jsonb
+ LANGUAGE plpgsql
+ SET search_path TO ''
+AS $function$
+declare s record;res jsonb;queued integer:=0;processed integer:=0;total bigint;
+begin
+ if not pg_try_advisory_xact_lock(77120261207::bigint) then return jsonb_build_object('status','busy');end if;
+ for s in select * from psp_market_archive.series where enabled and pending_id is not null loop
+ res:=psp_market_archive.ingest_response(s.pending_id,s.symbol,s.interval_key);
+ if res->>'status'='pending' and s.requested_at>now()-interval '10 minutes' then continue;end if;
+ update psp_market_archive.series set pending_id=null,last_result_at=now(),last_status=case when res->>'status'='pending' then 'response-timeout' else res->>'status' end,inserted_last=coalesce((res->>'inserted')::integer,0) where symbol=s.symbol and interval_key=s.interval_key;processed:=processed+1;
+ end loop;
+ select (select count(*) from psp_market_archive.candles)+(select count(*) from psp_gold_archive.candles) into total;
+ if total<6300000 and pg_database_size(current_database())<2000000000 then
+ for s in select * from psp_market_archive.series where enabled and pending_id is null and (requested_at is null or requested_at<=now()-case interval_key when '1m' then interval '5 minutes' when '5m' then interval '5 minutes' when '15m' then interval '15 minutes' when '30m' then interval '30 minutes' when '1h' then interval '1 hour' when '4h' then interval '4 hours' else interval '1 day' end) order by requested_at nulls first,symbol,interval_key limit 8 loop
+ update psp_market_archive.series set pending_id=net.http_get(url:='https://biquote.io/api/'||s.symbol||'/ohlc',params:=jsonb_build_object('interval',s.interval_key,'limit','1000'),timeout_milliseconds:=10000),requested_at=now() where symbol=s.symbol and interval_key=s.interval_key;queued:=queued+1;
+ end loop;end if;
+ return jsonb_build_object('queued',queued,'processed',processed,'total',total,'storage_cap',total>=6300000 or pg_database_size(current_database())>=2000000000);
+end $function$;
+
+-- psp_market_archive.ingest_response md5 1d37de4f1c59ed3adf8ea14079cb0650
+CREATE OR REPLACE FUNCTION psp_market_archive.ingest_response(p_id bigint, p_symbol text, p_interval text)
+ RETURNS jsonb
+ LANGUAGE plpgsql
+ SET search_path TO ''
+AS $function$
+declare p jsonb;r record;w integer;room bigint;added integer;
+begin
+ if not pg_catalog.pg_try_advisory_xact_lock(77120261207::bigint) then return jsonb_build_object('status','busy','inserted',0);end if;
+ if not exists(select 1 from psp_market_archive.series where symbol=p_symbol and interval_key=p_interval and enabled) then return jsonb_build_object('status','disabled','inserted',0);end if;
+ w:=case p_interval when '1m' then 60 when '5m' then 300 when '15m' then 900 when '30m' then 1800 when '1h' then 3600 when '4h' then 14400 when '1d' then 86400 end;
+ select greatest(0,6300000-(select count(*) from psp_market_archive.candles)-(select count(*) from psp_gold_archive.candles)) into room;
+ if room=0 or pg_database_size(current_database())>=2000000000 then return jsonb_build_object('status','storage-cap','inserted',0);end if;
+ select status_code,timed_out,content into r from net._http_response where id=p_id order by created desc limit 1;
+ if not found then return jsonb_build_object('status','pending','inserted',0);end if;
+ if r.status_code is distinct from 200 or coalesce(r.timed_out,false) or not coalesce(r.content is json object,false) or octet_length(r.content)>1024000 then return jsonb_build_object('status','http-error','inserted',0);end if;
+ p:=r.content::jsonb;
+ if p->>'symbol' is distinct from p_symbol or p->>'interval' is distinct from p_interval or jsonb_typeof(p->'bars') is distinct from 'array' then return jsonb_build_object('status','invalid-series','inserted',0);end if;
+ if jsonb_array_length(p->'bars')>1001 then return jsonb_build_object('status','invalid-count','inserted',0);end if;
+ with raw as materialized (select b from jsonb_array_elements(p->'bars') b where b->'isOpen'='false'::jsonb and coalesce(b->'partial','false'::jsonb)='false'::jsonb and b->>'openTime' ~ '^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d{1,3})?Z$' and pg_input_is_valid(b->>'openTime','timestamp with time zone') and jsonb_typeof(b->'open')='number' and jsonb_typeof(b->'high')='number' and jsonb_typeof(b->'low')='number' and jsonb_typeof(b->'close')='number'),
+ typed as materialized (select (b->>'openTime')::timestamptz t,(b->>'open')::numeric o,(b->>'high')::numeric h,(b->>'low')::numeric l,(b->>'close')::numeric c,case when jsonb_typeof(b->'tickVolume')='number' and pg_input_is_valid(b->>'tickVolume','bigint') then (b->>'tickVolume')::bigint end v,case when jsonb_typeof(b->'source')='string' and char_length(b->>'source') between 1 and 120 then b->>'source' else 'not-reported' end src from raw),
+ valid as (select * from typed where t>'2000-01-01'::timestamptz and mod(extract(epoch from t),w)=0 and t+make_interval(secs=>w)<=now() and least(o,h,l,c)>0 and greatest(o,h,l,c)<100000000 and h>=greatest(o,l,c) and l<=least(o,h,c) and (v is null or v>=0) and not exists(select 1 from psp_market_archive.candles x where x.symbol=p_symbol and x.interval_key=p_interval and x.open_time=t) order by t desc limit least(room,1000))
+ insert into psp_market_archive.candles(symbol,interval_key,open_time,open_price,high_price,low_price,close_price,tick_volume,upstream_source) select p_symbol,p_interval,t,o,h,l,c,v,src from valid on conflict do nothing;
+ get diagnostics added=row_count;
+ return jsonb_build_object('status',case when jsonb_array_length(p->'bars')=0 then 'empty' else 'ok' end,'inserted',added);
+end $function$;
