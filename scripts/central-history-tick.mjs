@@ -8,7 +8,7 @@ import {HISTORICAL_PROVIDER_REGISTRY,assertApprovedHistoricalSource} from '../li
 import {randomUUID} from 'node:crypto';
 const text=(v,max)=>typeof v==='string'&&v.length>0&&v.length<=max&&v.trim()===v;
 const identity={provider:'collection_provider',upstreamSource:'upstream_source',instrument:'instrument',sourceSymbol:'source_symbol',timeframe:'timeframe',priceBasis:'price_basis',volumeType:'volume_type',sourceTimezone:'source_timezone',calendarId:'calendar_id'};
-const matches=(source,approval,db=false)=>Object.entries(identity).every(([key,column])=>source?.[db?column:key]===approval[key]);
+const matches=(source,approval,db=false)=>Object.entries(identity).every(([key,column])=>source?.[db?column:key==='sourceTimezone'?'inputTimezone':key]===approval[key]);
 export async function runScheduledHistoryTick({enabled,config,connect,signal,registry=HISTORICAL_PROVIDER_REGISTRY}={}){
  if(enabled!==true)return {state:'disabled',processed:0,counts:{}};
  if(signal?.aborted)throw Error('Scheduler cancelled');
@@ -18,8 +18,8 @@ export async function runScheduledHistoryTick({enabled,config,connect,signal,reg
  const approvals=new Map();
  for(const a of config.approvedSeries){
   if(!Number.isSafeInteger(a?.seriesId)||a.seriesId<1||approvals.has(a.seriesId)||!text(a.rightsEvidence,512)||!text(a.availabilityEvidence,1000)||Object.keys(identity).some(k=>!text(a[k],240)))throw Error('Invalid explicit series approval');
-  assertApprovedHistoricalSource(registry,a);
-  approvals.set(a.seriesId,Object.freeze({...a}));
+  const source=assertApprovedHistoricalSource(registry,a);
+  approvals.set(a.seriesId,Object.freeze({...a,maxBarsPerRequest:source.collectionLimits.maxBarsPerRequest}));
  }
  const conn=await connect({signal});
  try{
@@ -36,7 +36,7 @@ export async function runScheduledHistoryTick({enabled,config,connect,signal,reg
    const lease=await baseQueue.claim(args);
    if(!lease)return null;
    const a=approvals.get(lease.manifest?.seriesId);
-   if(!a||!matches(lease.manifest,a)||lease.manifest.inputTimezone!==a.sourceTimezone){
+   if(!a||!matches(lease.manifest,a)||!Number.isInteger(lease.pageSlots)||lease.pageSlots>a.maxBarsPerRequest){
     await baseQueue.settle({id:lease.id,leaseToken:lease.leaseToken,now:Date.now(),state:'blocked',code:'runtime-approval-missing'});
     return null;
    }
