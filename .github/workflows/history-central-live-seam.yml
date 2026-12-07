@@ -1,0 +1,22 @@
+name: Central history live boundary
+on:
+  pull_request:
+    paths:
+      - 'lib/history-central-live-seam.mjs'
+      - 'lib/history-central-resolution-reader.mjs'
+      - 'tests/history-central-live-seam.test.mjs'
+      - '.github/workflows/history-central-live-seam.yml'
+permissions:
+  contents: read
+jobs:
+  acceptance:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: node --test tests/history-central-live-seam.test.mjs tests/history-central-resolution-reader.test.mjs tests/historical-candle-aggregation.test.mjs
