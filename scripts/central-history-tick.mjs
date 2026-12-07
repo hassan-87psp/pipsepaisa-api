@@ -1,0 +1,43 @@
+// Private server-only scheduler entry. No public endpoint or default provider activation.
+import {createCentralBackfillQueue} from '../lib/history-central-queue-postgres.mjs';
+import {createPostgresHistoryImportRepository} from '../lib/history-import-postgres-repository.mjs';
+import {runCentralHistoryWorker} from '../lib/history-central-worker.mjs';
+const text=(v,max)=>typeof v==='string'&&v.length>0&&v.length<=max&&v.trim()===v;
+export async function runScheduledHistoryTick({enabled,config,connect,signal}={}){
+ if(enabled!==true)return {state:'disabled',processed:0,counts:{}};
+ if(signal?.aborted)throw Error('Scheduler cancelled');
+ if(!config||!text(config.owner,128)||!text(config.restoreEvidence,240)||!Array.isArray(config.approvedSeries)||config.approvedSeries.length<1||config.approvedSeries.length>500||!Number.isInteger(config.maxPages)||config.maxPages<1||config.maxPages>10||typeof connect!=='function')throw Error('Approved scheduler configuration required');
+ const approvals=new Map();
+ for(const a of config.approvedSeries){
+  if(!Number.isSafeInteger(a?.seriesId)||a.seriesId<1||approvals.has(a.seriesId)||!text(a.rightsEvidence,512)||!text(a.provider,80)||!text(a.calendarId,120)||['unknown','not-reported'].includes(a.calendarId))throw Error('Invalid explicit series approval');
+  approvals.set(a.seriesId,Object.freeze({...a}));
+ }
+ const conn=await connect({signal});
+ try{
+  if(typeof conn?.query!=='function'||!conn.providers||!conn.calendars||typeof conn.close!=='function')throw Error('Trusted runtime dependencies required');
+  for(const a of approvals.values()){
+   if(!Object.hasOwn(conn.providers,a.provider)||typeof conn.providers[a.provider]?.readPage!=='function'||!Object.hasOwn(conn.calendars,a.calendarId)||typeof conn.calendars[a.calendarId]?.expectedOpens!=='function')throw Error('Approved source adapter missing');
+  }
+  const query=(sql,params)=>conn.query(sql,params);
+  const repo=createPostgresHistoryImportRepository({query});
+  const baseQueue=createCentralBackfillQueue({query});
+  // Database query is never invoked from a client; production roles remain private.
+  const queue={claim:async args=>{
+   const lease=await baseQueue.claim(args);
+   if(!lease)return null;
+   const a=approvals.get(lease.manifest?.seriesId);
+   if(!a||a.provider!==lease.manifest.provider||a.calendarId!==lease.manifest.calendarId){
+    await baseQueue.settle({id:lease.id,leaseToken:lease.leaseToken,now:Date.now(),state:'blocked',code:'runtime-approval-missing'});
+    return null;
+   }
+   return lease;
+  },settle:baseQueue.settle};
+  const authorize=async({owner,manifest,series})=>{
+   const a=approvals.get(manifest.seriesId);
+   return owner===config.owner&&!!a&&a.provider===manifest.provider&&a.calendarId===manifest.calendarId&&series.rights_state==='approved'&&series.rights_evidence_ref===a.rightsEvidence;
+  };
+  const outcomes=await runCentralHistoryWorker({queue,repo,query,owner:config.owner,authorize,providers:conn.providers,calendars:conn.calendars,maxPages:config.maxPages,signal});
+  const counts={};for(const {state} of outcomes)counts[state]=(counts[state]??0)+1;
+  return {state:signal?.aborted?'cancelled':'finished',processed:outcomes.length,counts};
+ }finally{if(typeof conn?.close==='function')await conn.close();}
+}
