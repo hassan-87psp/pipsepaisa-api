@@ -19,7 +19,7 @@ CREATE UNIQUE INDEX ON fixture_slots(slot);
 SELECT count(*) AS synthetic_series FROM psp_history_v2.series WHERE collection_provider LIKE 'synthetic-%';
 SQL
 previous=0
-for target in 2000000 4000000 6300000; do
+for target in 2000000 4000000 6300000 10000000; do
   echo "SYNTHETIC_MULTI_TARGET=$target"
   START=$(date +%s%N)
   pids=()
@@ -50,6 +50,8 @@ SELECT max(open_time) AS boundary FROM psp_history_v2.candles WHERE series_id=:s
 EXPLAIN (ANALYZE,BUFFERS) SELECT open_time,open_price,high_price,low_price,close_price FROM psp_history_v2.candles WHERE series_id=:sid AND open_time<:'boundary' ORDER BY open_time DESC LIMIT 1000;
 EXPLAIN (ANALYZE,BUFFERS) SELECT min(low_price),max(high_price),count(*) FROM psp_history_v2.candles WHERE series_id=:sid AND open_time>='2020-01-01 UTC' AND open_time<'2020-01-02 UTC';
 INSERT INTO psp_history_v2.candles SELECT * FROM psp_history_v2.candles WHERE series_id=:sid ORDER BY open_time LIMIT 1000 ON CONFLICT DO NOTHING;
+SELECT 'SYNTHETIC_INDEX_INTEGRITY' AS metric,indexrelid::regclass AS index_name,indisvalid,indisready FROM pg_index WHERE indrelid='psp_history_v2.candles'::regclass;
+SELECT 'SYNTHETIC_BYTES_PER_ROW' AS metric,round(pg_total_relation_size('psp_history_v2.candles')::numeric/count(*),2) FROM psp_history_v2.candles;
 SHOW shared_buffers;
 SHOW work_mem;
 SQL
@@ -74,7 +76,7 @@ docker exec "$PG_CONTAINER" createdb -U postgres history_fixture_restore
 START=$(date +%s%N)
 docker exec -i "$PG_CONTAINER" pg_restore -U postgres --exit-on-error --no-owner --no-privileges --dbname=history_fixture_restore < /tmp/history-multi.dump
 restored=$(psql -X -d history_fixture_restore -Atc 'SELECT count(*) FROM psp_history_v2.candles')
-[[ "$restored" == "6300002" ]] || exit 1
+[[ "$restored" == "10000002" ]] || exit 1
 echo "SYNTHETIC_MULTI_RESTORE_ROWS=$restored RESTORE_MS=$(( ($(date +%s%N)-START)/1000000 ))"
 rm -f /tmp/history-multi.dump /tmp/history-multi-*.log /tmp/history-multi-read-*.txt
 echo 'SYNTHETIC_MULTI_CAPACITY_PASS'
