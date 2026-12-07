@@ -5,6 +5,9 @@ SELECT fixture.assert((SELECT close_price FROM psp_gold_archive.candles)=102 AND
 SELECT fixture.assert((SELECT count(*) FROM psp_history_deploy.applied)=5,'migration ledger incomplete');
 SELECT fixture.assert(NOT EXISTS(SELECT 1 FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace WHERE n.nspname IN ('psp_history_v2','psp_history_admin','psp_history_deploy') AND c.relkind='r' AND (NOT c.relrowsecurity OR has_table_privilege('anon',c.oid,'SELECT') OR has_table_privilege('authenticated',c.oid,'SELECT'))),'private tables exposed');
 SELECT fixture.assert(NOT has_function_privilege('anon','public.psp_history_coverage_v1()','EXECUTE'),'anon coverage callable');
+SELECT set_config('fixture.import_counts',(SELECT jsonb_build_object('state','registry-present','staging',count(*) FILTER(WHERE state='staging'),'committed',count(*) FILTER(WHERE state='committed'),'cancelled',count(*) FILTER(WHERE state='cancelled'))::text FROM psp_history_v2.import_jobs),false);
+-- Refresh the restored snapshot before testing current import counts.
+UPDATE psp_history_admin.coverage_snapshot SET captured_at=clock_timestamp()-interval '61 seconds';
 SET ROLE authenticated;
 SELECT set_config('fixture.uid','11111111-1111-4111-8111-111111111111',false);
 SELECT set_config('fixture.owner','no',false);
@@ -16,6 +19,7 @@ SELECT set_config('fixture.owner','yes',false);
 DO $$DECLARE p jsonb;BEGIN
  p:=public.psp_history_coverage_v1();
  IF (p->>'total')::integer<>2 OR p->'recovery'->>'state'<>'registry-present' THEN RAISE EXCEPTION 'coverage incompatible';END IF;
+ IF p->'imports' IS DISTINCT FROM current_setting('fixture.import_counts')::jsonb THEN RAISE EXCEPTION 'import registry aggregate mismatch'; END IF;
 END$$;
 RESET ROLE;
 SELECT 'INTEGRATED_LEGACY_RLS_COVERAGE_PASS';

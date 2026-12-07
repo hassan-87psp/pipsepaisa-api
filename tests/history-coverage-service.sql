@@ -5,7 +5,7 @@ CREATE ROLE authenticated;
 CREATE SCHEMA auth;
 CREATE FUNCTION auth.uid() RETURNS uuid LANGUAGE sql STABLE AS $$SELECT nullif(current_setting('fixture.uid',true),'')::uuid$$;
 CREATE SCHEMA psp_chart_security;
-CREATE FUNCTION psp_chart_security.is_owner_session() RETURNS boolean LANGUAGE sql STABLE AS $$SELECT coalesce(current_setting('fixture.owner',true)='yes',false)$$;
+CREATE FUNCTION psp_chart_security.is_owner_session() RETURNS boolean LANGUAGE sql STABLE AS $$SELECT CASE WHEN current_setting('fixture.owner',true)='unknown' THEN NULL ELSE coalesce(current_setting('fixture.owner',true)='yes',false) END$$;
 CREATE SCHEMA psp_gold_archive;
 CREATE SCHEMA psp_market_archive;
 CREATE TABLE psp_gold_archive.candles(interval_key text,open_time timestamptz,open_price numeric,high_price numeric,low_price numeric,close_price numeric,tick_volume bigint,upstream_source text,observed_at timestamptz DEFAULT now(),PRIMARY KEY(interval_key,open_time));
@@ -46,6 +46,11 @@ SELECT set_config('fixture.owner','no',false);
 DO $$DECLARE denied boolean:=false;BEGIN
  BEGIN PERFORM public.psp_history_coverage_v1();EXCEPTION WHEN insufficient_privilege THEN denied:=true;END;
  IF NOT denied THEN RAISE EXCEPTION 'Revoked owner can read cache';END IF;
+END$$;
+SELECT set_config('fixture.owner','unknown',false);
+DO $$DECLARE denied boolean:=false;BEGIN
+ BEGIN PERFORM public.psp_history_coverage_v1();EXCEPTION WHEN insufficient_privilege THEN denied:=true;END;
+ IF NOT denied THEN RAISE EXCEPTION 'Indeterminate owner can read cache';END IF;
 END$$;
 RESET ROLE;
 UPDATE psp_history_admin.coverage_snapshot SET captured_at=now()-interval '61 seconds';
