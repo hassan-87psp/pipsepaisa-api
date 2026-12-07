@@ -46,12 +46,12 @@ SELECT set_config('fixture.owner','no',false);
 DO $$DECLARE denied boolean:=false;BEGIN
  BEGIN PERFORM public.psp_history_coverage_v1();EXCEPTION WHEN insufficient_privilege THEN denied:=true;END;
  IF NOT denied THEN RAISE EXCEPTION 'Revoked owner can read cache';END IF;
-END$;
+END$$;
 SELECT set_config('fixture.owner','unknown',false);
-DO $DECLARE denied boolean:=false;BEGIN
+DO $$DECLARE denied boolean:=false;BEGIN
  BEGIN PERFORM public.psp_history_coverage_v1();EXCEPTION WHEN insufficient_privilege THEN denied:=true;END;
  IF NOT denied THEN RAISE EXCEPTION 'Indeterminate owner can read cache';END IF;
-END$;
+END$$;
 RESET ROLE;
 UPDATE psp_history_admin.coverage_snapshot SET captured_at=now()-interval '61 seconds';
 SET ROLE authenticated;
