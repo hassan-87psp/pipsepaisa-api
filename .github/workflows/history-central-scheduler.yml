@@ -1,0 +1,25 @@
+name: Central history scheduler runtime
+on:
+  pull_request:
+    paths:
+      - 'scripts/central-history-*.mjs'
+      - 'lib/history-central-*.mjs'
+      - 'deploy/systemd/psp-central-history.*'
+      - 'tests/history-central-*.mjs'
+      - '.github/workflows/history-central-scheduler.yml'
+permissions:
+  contents: read
+jobs:
+  acceptance:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: node --check scripts/central-history-service.mjs
+      - run: test "$(node scripts/central-history-service.mjs)" = '{"state":"disabled"}'
+      - run: node --test tests/history-central-scheduler.test.mjs tests/history-central-worker.test.mjs tests/history-central-backfill.test.mjs tests/history-universal-import.test.mjs
