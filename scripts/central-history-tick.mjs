@@ -4,9 +4,12 @@ import {createPostgresHistoryImportRepository} from '../lib/history-import-postg
 import {runCentralHistoryWorker} from '../lib/history-central-worker.mjs';
 import {createCentralRecoveryRepository} from '../lib/history-central-recovery-postgres.mjs';
 import {runRecoveryOnce} from '../lib/history-recovery-worker.mjs';
+import {HISTORICAL_PROVIDER_REGISTRY,assertApprovedHistoricalSource} from '../lib/history-provider-registry.mjs';
 import {randomUUID} from 'node:crypto';
 const text=(v,max)=>typeof v==='string'&&v.length>0&&v.length<=max&&v.trim()===v;
-export async function runScheduledHistoryTick({enabled,config,connect,signal}={}){
+const identity={provider:'collection_provider',upstreamSource:'upstream_source',instrument:'instrument',sourceSymbol:'source_symbol',timeframe:'timeframe',priceBasis:'price_basis',volumeType:'volume_type',sourceTimezone:'source_timezone',calendarId:'calendar_id'};
+const matches=(source,approval,db=false)=>Object.entries(identity).every(([key,column])=>source?.[db?column:key==='sourceTimezone'?'inputTimezone':key]===approval[key]);
+export async function runScheduledHistoryTick({enabled,config,connect,signal,registry=HISTORICAL_PROVIDER_REGISTRY}={}){
  if(enabled!==true)return {state:'disabled',processed:0,counts:{}};
  if(signal?.aborted)throw Error('Scheduler cancelled');
  if(!config||!text(config.owner,128)||!text(config.restoreEvidence,240)||!Array.isArray(config.approvedSeries)||config.approvedSeries.length<1||config.approvedSeries.length>500||!Number.isInteger(config.maxPages)||config.maxPages<1||config.maxPages>10||typeof connect!=='function')throw Error('Approved scheduler configuration required');
@@ -14,8 +17,9 @@ export async function runScheduledHistoryTick({enabled,config,connect,signal}={}
  if(!Number.isInteger(maxRecoveryPages)||maxRecoveryPages<0||maxRecoveryPages>3)throw Error('Invalid recovery tick budget');
  const approvals=new Map();
  for(const a of config.approvedSeries){
-  if(!Number.isSafeInteger(a?.seriesId)||a.seriesId<1||approvals.has(a.seriesId)||!text(a.rightsEvidence,512)||!text(a.provider,80)||!text(a.calendarId,120)||['unknown','not-reported'].includes(a.calendarId))throw Error('Invalid explicit series approval');
-  approvals.set(a.seriesId,Object.freeze({...a}));
+  if(!Number.isSafeInteger(a?.seriesId)||a.seriesId<1||approvals.has(a.seriesId)||!text(a.rightsEvidence,512)||!text(a.availabilityEvidence,1000)||Object.keys(identity).some(k=>!text(a[k],240)))throw Error('Invalid explicit series approval');
+  const source=assertApprovedHistoricalSource(registry,a);
+  approvals.set(a.seriesId,Object.freeze({...a,maxBarsPerRequest:source.collectionLimits.maxBarsPerRequest}));
  }
  const conn=await connect({signal});
  try{
@@ -32,7 +36,7 @@ export async function runScheduledHistoryTick({enabled,config,connect,signal}={}
    const lease=await baseQueue.claim(args);
    if(!lease)return null;
    const a=approvals.get(lease.manifest?.seriesId);
-   if(!a||a.provider!==lease.manifest.provider||a.calendarId!==lease.manifest.calendarId){
+   if(!a||!matches(lease.manifest,a)||!Number.isInteger(lease.pageSlots)||lease.pageSlots>a.maxBarsPerRequest){
     await baseQueue.settle({id:lease.id,leaseToken:lease.leaseToken,now:Date.now(),state:'blocked',code:'runtime-approval-missing'});
     return null;
    }
@@ -40,7 +44,7 @@ export async function runScheduledHistoryTick({enabled,config,connect,signal}={}
   },settle:baseQueue.settle};
   const authorize=async({owner,manifest,series})=>{
    const a=approvals.get(manifest.seriesId);
-   return owner===config.owner&&!!a&&a.provider===manifest.provider&&a.calendarId===manifest.calendarId&&series.rights_state==='approved'&&series.rights_evidence_ref===a.rightsEvidence;
+   return owner===config.owner&&!!a&&matches(manifest,a)&&matches(series,a,true)&&series.rights_state==='approved'&&series.rights_evidence_ref===a.rightsEvidence;
   };
   const outcomes=await runCentralHistoryWorker({queue,repo,query,owner:config.owner,authorize,providers:conn.providers,calendars:conn.calendars,maxPages:config.maxPages,signal});
   const counts={};for(const {state} of outcomes)counts[state]=(counts[state]??0)+1;
@@ -51,7 +55,7 @@ export async function runScheduledHistoryTick({enabled,config,connect,signal}={}
    for(let i=0;i<maxRecoveryPages&&!signal?.aborted;i++){
     const result=await runRecoveryOnce({repo:recovery,providers:conn.providers,token:randomUUID,signal,authorize:s=>{
      const a=approvals.get(s.id);
-     return !!a&&a.provider===s.collectionProvider&&a.calendarId===s.calendarId&&a.rightsEvidence===s.rightsEvidenceRef;
+     return !!a&&a.provider===s.collectionProvider&&a.upstreamSource===s.upstreamSource&&a.instrument===s.instrument&&a.sourceSymbol===s.sourceSymbol&&a.timeframe===s.timeframe&&a.priceBasis===s.priceBasis&&a.volumeType===s.volumeType&&a.sourceTimezone===s.sourceTimezone&&a.calendarId===s.calendarId&&a.rightsEvidence===s.rightsEvidenceRef;
     }});
     recoveryCounts[result.state]=(recoveryCounts[result.state]??0)+1;
     if(['idle','commit-unknown'].includes(result.state))break;
