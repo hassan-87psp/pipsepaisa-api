@@ -126,3 +126,40 @@ test('multi-file import preflights private inputs, resumes idempotently and stop
   const ac=new AbortController();ac.abort();await assert.rejects(importGoldFiles({files:[a],archive:db,clock,signal:ac.signal}),/cancelled/);
  }finally{db?.close();rmSync(folder,{recursive:true,force:true});}
 });
+
+
+test('100000 fixture minutes survive bulk import, restart and all 100 exclusive gateway pages',async()=>{
+ const {writeFileSync}=await import('node:fs');
+ const {importGoldFiles}=await import('../scripts/import-gold-history.mjs');
+ const {createGoldHistoryGateway}=await import('../lib/gold-history-gateway.mjs');
+ const folder=mkdtempSync(join(tmpdir(),'psp-gold-100k-fixture-')),path=join(folder,'archive.sqlite'),opts={path,identity,authorize:()=>true,clock};
+ let db;const base=Date.UTC(2025,0,1),files=[];
+ // Synthetic capacity fixture only: deliberately not a real market calendar or production feed.
+ const started=performance.now();
+ try{
+  for(let part=0;part<10;part++){
+   const file=join(folder,'fixture-'+part+'.csv');const lines=Array.from({length:10000},(_,i)=>{
+    const t=new Date(base+(part*10000+i)*60000).toISOString();
+    return row(t.slice(0,10).replaceAll('-','')+' '+t.slice(11,19).replaceAll(':',''));
+   });writeFileSync(file,lines.join('\n'),{mode:0o600});files.push(file);
+  }
+  db=openGoldHistory(opts);
+  const result=await importGoldFiles({files,archive:db,clock});
+  assert.equal(result.inserted,100000);assert.equal(result.duplicates,0);assert.equal(result.coverage.count,100000);
+  const repeat=await importGoldFiles({files,archive:db,clock});
+  assert.equal(repeat.inserted,0);assert.equal(repeat.duplicates,100000);
+  db.close();db=openGoldHistory({...opts,readOnly:true});
+  const gateway=createGoldHistoryGateway({clock,verifyOwner:async token=>token==='fixture'?'owner':null,displayApproved:()=>true,archive:db});
+  let before,seen=0,previous=Infinity;
+  for(let i=0;i<100;i++){
+   const page=await gateway({credential:'fixture',query:{symbol:'XAUUSD',resolution:'1',limit:1000,...(before==null?{}:{before})}});
+   assert.equal(page.status,200);assert.equal(page.body.live,false);assert.equal(page.body.bars.length,1000);
+   const bars=page.body.bars;assert.ok(bars.at(-1).time<previous);assert.ok(bars.every((b,j)=>j===0||b.time===bars[j-1].time+60000));
+   assert.equal(page.body.nextBefore,bars[0].time);before=page.body.nextBefore;previous=before;seen+=bars.length;
+  }
+  assert.equal(seen,100000);assert.equal(before,result.coverage.first);
+  const end=await gateway({credential:'fixture',query:{symbol:'XAUUSD',resolution:'1',limit:1000,before}});
+  assert.equal(end.status,200);assert.equal(end.body.bars.length,0);assert.equal(end.body.nextBefore,null);
+  console.log('GOLD_100K_SYNTHETIC_ACCEPTANCE '+JSON.stringify({imported:result.inserted,duplicatesOnRetry:repeat.duplicates,paged:seen,elapsedMs:Math.round(performance.now()-started),productionRows:0}));
+ }finally{db?.close();rmSync(folder,{recursive:true,force:true});}
+});
