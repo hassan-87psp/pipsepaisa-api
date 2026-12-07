@@ -1,0 +1,11 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {planSymbolBackfills,EXISTING_ARCHIVE_SYMBOLS} from '../lib/history-central-symbol-plan.mjs';
+import {enrollSymbolBackfills} from '../lib/history-central-enrollment-postgres.mjs';
+const from=Date.UTC(2000,0,1),to=Date.UTC(2026,0,1),first=Date.UTC(2003,0,1);
+const series=EXISTING_ARCHIVE_SYMBOLS.map((instrument,i)=>({id:i+1,instrument,timeframe:'M1',rights_state:'approved',rights_evidence_ref:'fixture-only',origin:'native',source_timezone:'UTC',collection_provider:'fixture',upstream_source:'fixture',source_symbol:instrument,price_basis:'bid',calendar_id:'fixture'}));
+const approvals=series.map(s=>({seriesId:s.id,rightsEvidence:'fixture-only',availabilityEvidence:'fixture-range',revision:'fixture',firstAvailable:first,lastAvailableEnd:to}));
+const args={symbols:[...EXISTING_ARCHIVE_SYMBOLS,'GBPUSD'],series,approvals,from,to,clock:()=>to};
+test('all nine existing symbols plan, additional unsupported symbol remains explicit',()=>{const p=planSymbolBackfills(args);assert.equal(p.jobs.length,9);assert.equal(p.jobs[0].symbol,'XAUUSD');assert.ok(p.jobs.every(j=>j.start===first&&j.end===to&&j.enabled===false));assert.equal(p.coverage.find(c=>c.symbol==='GBPUSD').state,'no-approved-range');});
+test('unapproved rights, absent evidence and unsupported native timeframe fail closed',()=>{const p=planSymbolBackfills({...args,series:[{...series[0],rights_state:'revoked'},{...series[1],timeframe:'D1'},...series.slice(2)]});assert.equal(p.jobs.length,7);assert.throws(()=>planSymbolBackfills({...args,approvals:[{...approvals[0],availabilityEvidence:''}]}));});
+test('enrollment uses exact reviewed range and cannot enable jobs',async()=>{const plan=planSymbolBackfills(args);let n=0;const query=async(sql,params)=>{assert.match(sql,/enroll_backfill/);assert.equal(params[5],'fixture-only');n++;return {rows:[{result:{id:String(n),enabled:false}}]};};assert.equal((await enrollSymbolBackfills({query,plan})).length,9);await assert.rejects(enrollSymbolBackfills({query,plan:{jobs:[{...plan.jobs[0],enabled:true}]}}));assert.equal(n,9);});
