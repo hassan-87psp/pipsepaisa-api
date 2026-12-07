@@ -30,5 +30,5 @@ sha256sum "$work/fixture.dump"
 docker exec "$PG_CONTAINER" createdb -U postgres history_restore_fixture
 docker exec -i "$PG_CONTAINER" pg_restore -U postgres --exit-on-error --dbname=history_restore_fixture < "$work/fixture.dump"
 psql -X -d history_restore_fixture -v ON_ERROR_STOP=1 -f tests/history-integrated-verify.sql
-psql -X -d history_restore_fixture -v ON_ERROR_STOP=1 -c "SELECT fixture.assert((SELECT count(*) FROM psp_history_v2.candles)=2 AND (SELECT count(*) FROM psp_history_v2.import_jobs WHERE state='committed')=1 AND (SELECT count(*) FROM psp_history_v2.import_stage)=0,'restored import reconciliation');"
+psql -X -d history_restore_fixture -v ON_ERROR_STOP=1 -c "SELECT fixture.assert((SELECT count(*) FROM psp_history_v2.candles)=3 AND (SELECT count(*) FROM psp_history_v2.import_jobs WHERE state='committed')=2 AND (SELECT count(*) FROM psp_history_v2.import_stage)=0,'restored import reconciliation');"
 echo 'INTEGRATED_MIGRATION_AND_ISOLATED_RESTORE_PASS'
