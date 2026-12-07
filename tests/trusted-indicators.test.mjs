@@ -236,3 +236,16 @@ test('pointAt uses indexed candle access instead of cloning all history and pres
  assert.equal(point(0,12,true).time,40);assert.equal(point(0,12,true).price,12);
  assert.equal(point(-1,12),null);
 });
+
+
+test('four additional studies use genuine OHLC, exact warmup and denominator guards',()=>{
+ const chop=plots(rows,'Choppiness',3)[0].points;
+ assert.equal(chop[0].time,3);close(chop[0].value,100*Math.log10(5.5/3.5)/Math.log10(3));
+ const elder=plots(rows,'ElderRay',3);close(elder[0].points[0].value,2);close(elder[1].points[0].value,.5);
+ assert.deepEqual(values(calc(rows,'TrueRange',3)).slice(0,3),[1.5,2,2]);
+ const trend=Array.from({length:100},(_,i)=>({time:i+1,close:100+i,high:101+i,low:99+i}));
+ const p=plots(trend,'PPO',20);assert.equal(p[0].points[0].time,26);close(p[0].points[0].value,700/112.5);assert.equal(p[1].points[0].time,34);assert.ok(p[2].points.every(v=>Number.isFinite(v.value)));
+ const zero=Array.from({length:40},(_,i)=>({time:i+1,close:10,high:10,low:10}));
+ assert.equal(plots(zero,'Choppiness',3)[0].points.length,0);
+ assert.equal(Object.keys(ctx.INDICATOR_DEFS).length,36);
+});
