@@ -19,3 +19,4 @@ jobs:
         with:
           node-version: '22'
       - run: node tests/history-genuine-m1-sample.mjs --fixture
+      - run: node --test tests/historical-candle-aggregation.test.mjs tests/history-recovery-worker.test.mjs
