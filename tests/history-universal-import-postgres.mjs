@@ -5,7 +5,7 @@ import {importHistoricalDataset,cancelHistoricalImport} from '../lib/history-uni
 import {createPostgresHistoryImportRepository} from '../lib/history-import-postgres-repository.mjs';
 // Fixture-only adapter. No production connection string, credentials or user data.
 assert.equal(process.env.PGHOST,'127.0.0.1');assert.equal(process.env.PGDATABASE,'history_fixture');assert.equal(process.env.PGUSER,'postgres');
-function psql(sql,params=[]){const args=['-X','-At','-v','ON_ERROR_STOP=1'];for(let i=0;i<params.length;i++)args.push('-v','p'+(i+1)+'='+String(params[i]));const input=sql.replace(/\$(\d+)/g,(_,n)=>":'p"+n+"'")+';\n';const r=spawnSync('psql',args,{input,encoding:'utf8',maxBuffer:4*1024*1024});if(r.status!==0)throw Error(r.stderr||'Fixture SQL failed');return r.stdout.trim();}
+function psql(sql,params=[]){const args=['-X','-At','-v','ON_ERROR_STOP=1'];const input=sql.replace(/\$(\d+)/g,(_,n)=>{const encoded=Buffer.from(String(params[Number(n)-1]),'utf8').toString('base64');return "convert_from(decode('"+encoded+"','base64'),'UTF8')";})+';\n';const r=spawnSync('psql',args,{input,encoding:'utf8',maxBuffer:4*1024*1024});if(r.status!==0)throw Error(r.stderr||r.error?.message||'Fixture SQL failed');return r.stdout.trim();}
 assert.equal(psql('SELECT current_database()'),'history_fixture');
 const query=async(sql,params)=>{const value=psql(sql,params);return{rows:value?[{row:JSON.parse(value)}]:[]};};
 const repo=createPostgresHistoryImportRepository({query});
