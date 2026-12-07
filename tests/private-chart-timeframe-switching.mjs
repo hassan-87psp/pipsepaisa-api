@@ -57,17 +57,21 @@ try{
  }
  async function change(id,interval,width){const started=performance.now();await f.locator('button[data-resolution="'+id+'"]').click();const result=await waitSeries(id,interval,width);return {...result,ms:Math.round(performance.now()-started)};}
  await waitSeries(...resolutions[0]);
+ // Background request follows initial paint and must not change the active series.
+ await page.waitForTimeout(2400);assert.ok(captured.has('5m'),'idle M5 preload missing');assert.equal(await display.getAttribute('data-displayed-resolution'),'1');
+ const preloaded=await change(...resolutions[1]);assert.equal(preloaded.mode,'memory');await change(...resolutions[0]);
  await f.locator('.drawing-note').filter({hasText:'Cloud saved'}).waitFor({state:'attached',timeout:30000});
  await f.locator('[data-drawing="rectangle"]').click();await area.click({position:{x:180,y:130}});await area.click({position:{x:320,y:240}});await page.waitForFunction(()=>window.fixtureRows.length===1);
  const saved=await page.evaluate(()=>window.fixtureRows);
  await f.locator('#indicators-open').click();await f.locator('#indicator-add').click();await f.locator('.indicator-row').waitFor();await f.locator('#indicator-dialog .dialog-close').click();
  await f.locator('#chart-theme').click();assert.equal(await f.locator('body').getAttribute('data-theme'),'dark');
  const cold=[];for(const entry of resolutions.slice(1)){const x=await change(...entry);cold.push({resolution:entry[0],...x});assert.deepEqual(await page.evaluate(()=>window.fixtureRows),saved);assert.equal(await f.locator('body').getAttribute('data-theme'),'dark');}
- const cached=[];for(const entry of resolutions.slice().reverse()){const x=await change(...entry);cached.push({resolution:entry[0],...x});assert.deepEqual(await page.evaluate(()=>window.fixtureRows),saved);}
+ await change(...resolutions[0]);const d1=await change(...resolutions[6]);assert.equal(d1.mode,'memory');
+ const cached=[];for(const entry of resolutions.slice(0,-1).reverse()){const x=await change(...entry);cached.push({resolution:entry[0],...x});assert.deepEqual(await page.evaluate(()=>window.fixtureRows),saved);}
  // Delayed response then rapid switch: old resolution must not reappear.
  delayInterval='5m';await f.locator('button[data-resolution="5"]').click();await f.locator('button[data-resolution="15"]').click();await waitSeries('15','15m',900);await page.waitForTimeout(1000);assert.equal(await display.getAttribute('data-displayed-resolution'),'15');delayInterval=null;
  failInterval='30m';await f.locator('button[data-resolution="30"]').click();await f.locator('button[data-resolution="1"]').click();await waitSeries('1','1m',60);await page.waitForTimeout(500);assert.equal(await display.getAttribute('data-displayed-resolution'),'1');failInterval=null;
  await f.locator('#indicators-open').click();assert.equal(await f.locator('.indicator-row').count(),1);assert.match(await f.locator('.indicator-row').innerText(),/SMA 20/);await f.locator('#indicator-dialog .dialog-close').click();
  assert.deepEqual(await page.evaluate(()=>window.fixtureRows),saved);assert.equal(await f.locator('body').getAttribute('data-theme'),'dark');assert.deepEqual(errors,[]);
- console.log('NATIVE_TIMEFRAME_SWITCH_ACCEPTANCE',JSON.stringify({cold,cached,actualProviderIntervals:[...captured.keys()],requests:[...requests],drawingPreserved:true,indicatorPreserved:true,themePreserved:true,rapidStaleProtection:true,simulatedNetworkInterruption:true}));
+ console.log('NATIVE_TIMEFRAME_SWITCH_ACCEPTANCE',JSON.stringify({cold,cached,d1,preloaded,actualProviderIntervals:[...captured.keys()],requests:[...requests],drawingPreserved:true,indicatorPreserved:true,themePreserved:true,rapidStaleProtection:true,simulatedNetworkInterruption:true}));
 }finally{await browser.close();}
