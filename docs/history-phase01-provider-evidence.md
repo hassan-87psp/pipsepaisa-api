@@ -25,3 +25,24 @@ Sources:
 Run supabase/history-phase01-coverage-audit.sql only in a trusted administrator SQL session. It is SELECT-only and exposes no new public route. On 2026-12-07 the coverage query returned 21,631 permanent records, zero invalid OHLC/negative-volume rows and 21,631 records with unknown upstream source. Earlier snapshot counted 21,563 rows and 3,932,160 bytes for the two candle tables plus indexes. Counts are changing as collectors run. Gold M1 611, M5 350 at the newer sample; 142,099 EV M5 rows were separate private downloaded test data, not stored. No data ownership/rights assertion follows from a successful SQL query.
 
 The existing unique indexes omit provider identity. Keep current production tables intact until a provider-specific migration is tested against a separate environment, rights are recorded, old unknown-source rows are isolated, and the current authenticated chart read path is accepted. Do not relabel unknown rows with guessed provenance. No gap count should be confirmed without a provider-specific session calendar. Actual 100k/500k/1m/6.3m database benchmarks and independent restoration remain open.
+
+## Centralized website delivery — follow-up verification 2026-12-07
+
+- Biquote official terms expressly allow product-internal caching/storage and display to authenticated or paying users, subject to underlying rights. Raw data vending/public API is not allowed. Official docs now explicitly describe rolling capacities: M1 300, M5 288, M15/M30 192 each, H1 168, H4 180, D1 500. Thus retain the live/rolling collector; do not represent it as a 2000-to-present historical provider. Source metadata for symbols is not proof of the exact upstream identity of each historical bar; docs report Yahoo bootstrap, real-time ticks and MT5 history.
+- EV Trading Labs data catalog lists XAUUSD from 2003 through 2026, six timeframes, 144 annual files, 247.7 MB compressed catalog size. The complete catalog lists 19 symbols and 2.79 GB. Free account needed for M1/current year. Attribution terms are not sufficient to prove the original source's grant for permanent commercial chart display. Request written confirmation from contact@evtradelabs.com, specifically server-side scheduled retrieval, long-term retention, chart-only display to authenticated users, derived resolutions and upstream authority. No bulk/raw download to users.
+- Dukascopy official developer wiki documents a requester-pays S3 history distribution path; that is authorized access documentation, not an explicit commercial redistribution license or free transfer promise. Do not confuse requester-pays with a zero-cost source.
+- Crystal Ball Markets offers reference rates since 1999 with attribution; one observation per business day, not OHLC. It cannot fill missing candles, including 2000–2002 XAUUSD. No synthetic OHLC conversion.
+- Candl Replay offers limited free downloadable UTC OHLC for seven markets, not XAUUSD in its advertised free catalog; no shared website storage/display rights confirmed.
+- AlgoSpecial is a free preview and commercial app usage is allowed subject to terms, but full history is explicitly a paid product. Do not bypass entitlement by crawling preview windows.
+
+References (retrieved 2026-12-07):
+https://api.biquote.io/terms.html
+https://api.biquote.io/docs/
+https://evtradelabs.com/data
+https://evtradelabs.com/contact
+https://wiki.dukascopy.com/en/development/data-export/
+https://crystalballmarkets.com/markets/historical-data
+https://candlreplay.com/free-forex-data/
+https://www.algospecial.com/data-api/
+
+Decision: keep production collection unchanged; no newly verified free full-depth commercial OHLC provider, no 2000 coverage promise. Central backfill candidate integrated in backend PR #72 after CI success, not connected to a production scheduler. Continue persistent worker development independently of source approval and backup/restore gate. No manual setup for end users.
