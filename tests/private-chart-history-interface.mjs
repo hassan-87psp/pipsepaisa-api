@@ -50,7 +50,9 @@ try{
  await f.locator('.drawing-note').filter({hasText:'Cloud saved'}).waitFor({state:'attached',timeout:30000});
  await f.locator('[data-drawing="rectangle"]').click();await area.click({position:{x:180,y:130}});await area.click({position:{x:320,y:240}});await page.waitForFunction(()=>window.fixtureRows.length===1);const drawings=await page.evaluate(()=>window.fixtureRows);
  await f.locator('#indicators-open').click();await f.locator('#indicator-add').click();await f.locator('.indicator-row').waitFor();await f.locator('#indicator-dialog .dialog-close').click();
- const first=Number(await hist.getAttribute('data-first')),genuine=captured.get('1m').bars;assert.ok(genuine.some(b=>Date.parse(b.openTime)===first));
+ await page.waitForFunction(()=>window.archiveRequests.some(r=>r.interval==='1m'));
+ const first=await page.evaluate(()=>window.archiveRequests.find(r=>r.interval==='1m').before),genuine=captured.get('1m').bars;assert.ok(genuine.some(b=>Date.parse(b.openTime)===first));
+ await f.locator('#history-status[data-first="'+(first-120*60000)+'"]').waitFor({state:'attached',timeout:15000});
  async function navigate(mode,time,end){await f.locator('#date-open').click();await f.locator('#date-mode').selectOption(mode);if(time!==undefined)await f.locator('#date-start').fill(new Date(time).toISOString().slice(0,16));if(end!==undefined)await f.locator('#date-end').fill(new Date(end).toISOString().slice(0,16));if(mode==='go')await f.locator('#date-start').press('Enter');else await f.locator('#date-apply').click();}
  async function selected(t){await f.locator('#chart[data-navigation-time="'+t/1000+'"]').waitFor({state:'attached',timeout:15000});const x=Number(await area.getAttribute('data-navigation-x')),box=await area.boundingBox();assert.ok(Number.isFinite(x)&&x>=0&&x<=box.width,'selected point outside chart '+x);await f.locator('#ohlc[data-time="'+t/1000+'"]').waitFor({state:'attached',timeout:10000});}
  const target=first-60*60000;await navigate('go',target);await selected(target);assert.ok(Number(await hist.getAttribute('data-first'))<=target);assert.ok(await page.evaluate(()=>window.archiveRequests.length>=1));
