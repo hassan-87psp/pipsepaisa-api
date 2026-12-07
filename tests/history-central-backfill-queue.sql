@@ -25,4 +25,10 @@ BEGIN
  IF j.status<>'done' OR j.cursor_at<>j.target_end OR j.lease_token IS NOT NULL THEN RAISE EXCEPTION 'Completion not persisted';END IF;
  IF has_table_privilege('fixture_anon','psp_history_v2.backfill_jobs','SELECT') THEN RAISE EXCEPTION 'Queue exposed';END IF;
 END $$;
+INSERT INTO psp_history_v2.backfill_jobs(series_id,revision,start_at,cursor_at,target_end,page_slots,enabled,status,attempts,lease_token,lease_until)
+VALUES(1,'expired','2024-01-07 UTC','2024-01-07 UTC','2024-01-07 00:02 UTC',2,true,'leased',8,gen_random_uuid(),clock_timestamp()-interval '1 second');
+DO $BEGIN
+ PERFORM psp_history_v2.claim_backfill(clock_timestamp(),gen_random_uuid());
+ IF NOT EXISTS(SELECT 1 FROM psp_history_v2.backfill_jobs WHERE revision='expired' AND status='blocked' AND last_code='final-lease-expired' AND cursor_at=start_at AND lease_token IS NULL) THEN RAISE EXCEPTION 'Expired final attempt not retired';END IF;
+END$;
 SELECT 'CENTRAL_BACKFILL_QUEUE_ACCEPTANCE_PASS';
