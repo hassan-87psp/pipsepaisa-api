@@ -189,3 +189,63 @@ test('opt-in 100k candle capacity keeps 1000-row pages and default live limits',
  assert.equal(frame.findTime(600).time,600);frame.push({time:6000060,close:100});
  assert.equal(frame.size(),100000);assert.equal(frame.at(0).time,120);assert.equal(rendered.at(-1).time,6000060);
 });
+
+
+test('timeframe refresh skips identical OHLC but repaints corrections and restores only target viewport',()=>{
+ const start=h.indexOf('function sameChartHistory('),end=h.indexOf('function createLiveChartController(',start);assert.ok(start>0&&end>start);
+ const {sameChartHistory,paintHistory}=vm.runInNewContext(h.slice(start,end)+';({sameChartHistory,paintHistory})');
+ const rows=[{openTime:60000,open:100,high:102,low:99,close:101},{openTime:120000,open:101,high:103,low:100,close:102}];
+ const refreshed=rows.map(r=>({...r,providerClosed:true}));
+ const corrected=[rows[0],{...rows[1],close:103}];
+ const calls=[],chart={setCandles:r=>calls.push(['set',r]),refreshCandles:r=>calls.push(['refresh',r]),restoreViewport:v=>calls.push(['viewport',v])};
+ assert.equal(sameChartHistory(rows,refreshed),true);assert.equal(paintHistory(chart,refreshed,{sameSeries:true,previous:rows}),'unchanged');assert.equal(calls.length,0);
+ assert.equal(sameChartHistory(rows,corrected),false);assert.equal(paintHistory(chart,corrected,{sameSeries:true,previous:rows}),'painted');assert.equal(calls[0][0],'refresh');
+ const anchor={time:120,index:1,from:0,to:4};assert.equal(paintHistory(chart,rows,{sameSeries:false,previous:rows,viewport:anchor}),'painted');assert.equal(calls[1][0],'set');assert.equal(calls[2][1],anchor);
+ assert.equal(sameChartHistory(rows,rows.slice(1)),false);assert.equal(sameChartHistory(rows,null),false);assert.equal(sameChartHistory(rows,[rows[1],rows[0]]),false);
+});
+
+
+test('drawing snapshots are reused through idle frames and invalidated on each revision',()=>{
+ const start=h.indexOf('function createDrawingRevisionCache('),end=h.indexOf('function mountSessionDrawings(',start);assert.ok(start>0&&end>start);
+ const create=vm.runInNewContext(h.slice(start,end)+';createDrawingRevisionCache');
+ let revision=0,reads=0,rows=[{id:'a',points:[{time:1,price:100}]}];
+ const cache=create({revision:()=>revision,rows:()=>{reads++;return rows.map(r=>({...r,points:r.points.map(p=>({...p}))}));}});
+ const first=cache();for(let i=0;i<6000;i++)assert.equal(cache(),first);assert.equal(reads,1);
+ rows=[{id:'b',points:[{time:2,price:200}]}];revision++;
+ assert.notEqual(cache(),first);assert.equal(cache()[0].id,'b');assert.equal(reads,2);
+ revision++;rows=[];assert.equal(cache().length,0);assert.equal(reads,3);
+});
+
+
+test('OHLC frame readout coalesces 6000 updates into 60 latest-value paints and cancels stale callbacks',()=>{
+ const start=h.indexOf('function createFrameReadout('),end=h.indexOf('function createFrameScheduler(',start);assert.ok(start>=0&&end>start);
+ const create=vm.runInNewContext(h.slice(start,end)+';createFrameReadout');
+ const jobs=new Map(),renders=[];let id=0;
+ const readout=create({render:r=>renders.push(r),request:f=>{jobs.set(++id,f);return id;},cancel:k=>jobs.delete(k)});
+ for(let frame=0;frame<60;frame++){for(let i=0;i<100;i++)readout.queue({time:frame,close:i});assert.equal(jobs.size,1);const [key,callback]=jobs.entries().next().value;jobs.delete(key);callback();assert.equal(renders.at(-1).close,99);}
+ assert.equal(renders.length,60);
+ readout.queue({time:60});const stale=jobs.values().next().value;readout.immediate({time:100});stale();assert.equal(renders.length,61);assert.equal(renders.at(-1).time,100);
+ readout.queue({time:101});const afterDispose=jobs.values().next().value;readout.dispose();afterDispose();readout.queue({time:102});assert.equal(renders.length,61);assert.equal(jobs.size,0);
+});
+test('pointAt uses indexed candle access instead of cloning all history and preserves out-of-range magnet semantics',()=>{
+ const start=h.indexOf('function pointAt(x,y,magnet=false)'),end=h.indexOf('function theme(dark)',start);assert.ok(start>0&&end>start);
+ const rows=[{time:100,open:10,high:12,low:9,close:11},{time:160,open:11,high:13,low:10,close:12},{time:220,open:12,high:14,low:11,close:13}];
+ const point=vm.runInNewContext(h.slice(start,end)+';pointAt',{paneBounds:()=>({width:100,height:100}),frames:{size:()=>rows.length,at:i=>rows.at(i),snapshot:()=>{throw Error('history clone forbidden');}},chart:{timeScale:()=>({getVisibleLogicalRange:()=>({from:0,to:3}),coordinateToLogical:x=>x/10-1})},candleSeries:{coordinateToPrice:y=>y,priceToCoordinate:p=>p}});
+ assert.equal(point(15,20).time,130);assert.equal(point(15,20).price,20);
+ assert.equal(point(20,12,true).price,12);assert.equal(point(20,12,true).time,160);
+ assert.equal(point(0,12,true).time,40);assert.equal(point(0,12,true).price,12);
+ assert.equal(point(-1,12),null);
+});
+
+
+test('four additional studies use genuine OHLC, exact warmup and denominator guards',()=>{
+ const chop=plots(rows,'Choppiness',3)[0].points;
+ assert.equal(chop[0].time,3);close(chop[0].value,100*Math.log10(5.5/3.5)/Math.log10(3));
+ const elder=plots(rows,'ElderRay',3);close(elder[0].points[0].value,2);close(elder[1].points[0].value,.5);
+ assert.deepEqual(values(calc(rows,'TrueRange',3)).slice(0,3),[1.5,2,2]);
+ const trend=Array.from({length:100},(_,i)=>({time:i+1,close:100+i,high:101+i,low:99+i}));
+ const p=plots(trend,'PPO',20);assert.equal(p[0].points[0].time,26);close(p[0].points[0].value,700/112.5);assert.equal(p[1].points[0].time,34);assert.ok(p[2].points.every(v=>Number.isFinite(v.value)));
+ const zero=Array.from({length:40},(_,i)=>({time:i+1,close:10,high:10,low:10}));
+ assert.equal(plots(zero,'Choppiness',3)[0].points.length,0);
+ assert.equal(Object.keys(ctx.INDICATOR_DEFS).length,36);
+});
