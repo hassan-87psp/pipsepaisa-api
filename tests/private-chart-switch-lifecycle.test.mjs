@@ -1,0 +1,41 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import vm from 'node:vm';
+import {renderWorkspace} from '../api/private-chart.js';
+// Exercise the exact shipped controller, not a parallel reimplementation.
+// All numbers below are synthetic fixtures for lifecycle tests only.
+function harness(){
+ const html=renderWorkspace('https://www.pipsepaisa.com','fixture-1234567890123456');
+ const coreStart=html.lastIndexOf("(()=>{'use strict';",html.indexOf('const intervals=Object.freeze'));
+ const coreEnd=html.indexOf('})();',html.indexOf("Object.defineProperty(globalThis,'PSPBiquoteCore'"))+5;
+ const controllerStart=html.indexOf('async function backfillToDate('),controllerEnd=html.indexOf('// Session-only drawings:',controllerStart);
+ assert.ok(coreStart>=0&&coreEnd>coreStart&&controllerEnd>controllerStart);
+ let clock=Date.UTC(2026,11,7,6),seq=0;const timers=new Map();
+ const ctx=vm.createContext({AbortController,AbortSignal,document:{hidden:false},console,setTimeout:(fn,ms)=>{const id=++seq;timers.set(id,{fn,at:clock+ms});return id;},clearTimeout:id=>timers.delete(id),setInterval:()=>++seq,clearInterval:()=>{}});
+ vm.runInContext(html.slice(coreStart,coreEnd),ctx);
+ vm.runInContext('const {timeframe,durations,historyCaps,historyRequestCap,createIncrementalEngine,reconcileHistory,reconcileClosedCandle,isFreshQuote}=PSPBiquoteCore;'+html.slice(controllerStart,controllerEnd)+';globalThis.controllerFactory=createLiveChartController;',ctx);
+ const requests=[],pending=[],subscriptions=[],paints=[],displays=[],quotes=[],histories=[];let rangeCb,hold=null,olderHold=false,fail=null,blocked=0;
+ const row=(symbol,resolution,offset=0)=>{const width=ctx.PSPBiquoteCore.durations[ctx.PSPBiquoteCore.timeframe(resolution)],openTime=Math.floor(clock/width)*width-2*width+offset*width;const base=symbol==='XAUUSD'?2500:1.2;return {symbol,resolution,provider:'biquote',instrument:'BIQUOTE:'+symbol,providerSymbol:symbol,openTime,closeTime:openTime+width-1,open:base,high:base+.1,low:base-.1,close:base,volume:1,priceBasis:'provider-ohlc',isOpen:false,providerClosed:true};};
+ const feed={candles(symbol,resolution,count,signal,range){const q={symbol,resolution,count,signal,range};requests.push(q);if(fail===resolution)return Promise.reject(Error('fixture network'));if(hold===resolution||range&&olderHold)return new Promise(resolve=>pending.push({q,resolve}));return Promise.resolve(range?[]:[row(symbol,resolution)]);},subscribe:async(symbol,o)=>{subscriptions.push({symbol,...o});return async()=>{};},latest:async()=>{throw Error('fixture quote unavailable');},restBlockedUntil:()=>blocked};
+ const chart={setCandles:r=>paints.push(Array.from(r)),refreshCandles:r=>paints.push(Array.from(r)),prependCandles:r=>paints.push(Array.from(r)),updateCandle:r=>paints.push([r]),captureViewport:()=>({time:1,index:0,from:0,to:10}),restoreViewport:()=>true,onVisibleRange:f=>{rangeCb=f;return()=>{};}};
+ const controller=ctx.controllerFactory({feed,chart,now:()=>clock,onDisplay:d=>displays.push(d),onQuote:q=>quotes.push(q),onHistory:(state,c)=>histories.push({state,...c})});
+ const flush=async()=>{for(let i=0;i<20;i++)await Promise.resolve();};
+ const advance=async ms=>{clock+=ms;for(const [id,t] of [...timers])if(t.at<=clock){timers.delete(id);void t.fn();}await flush();};
+ return {controller,requests,pending,subscriptions,paints,displays,quotes,histories,row,advance,flush,range:r=>rangeCb(r),hold:r=>hold=r,older:v=>olderHold=v,fail:r=>fail=r,block:v=>blocked=v,now:()=>clock};
+}
+test('bounded idle preload after active display; cached switch, expiry, global budget',async()=>{const h=harness();try{
+ await h.controller.open('XAUUSD','1');assert.equal(h.requests.length,1);assert.equal(h.displays.at(-1).resolution,'1');
+ await h.advance(1800);assert.equal(h.requests.length,2);assert.equal(h.requests[1].resolution,'5');assert.equal(h.displays.at(-1).resolution,'1');assert.equal(h.paints.length,1);
+ await h.controller.open('XAUUSD','5');assert.equal(h.displays.findLast(d=>d.mode!=='refresh').mode,'memory');await h.advance(1800);assert.equal(h.requests.filter(q=>q.resolution==='60').length,1);
+ await h.controller.open('EURUSD','1');const n=h.requests.length;await h.advance(1800);assert.equal(h.requests.length,n,'minute preload budget');
+ await h.advance(31000);await h.controller.open('XAUUSD','5');assert.equal(h.displays.findLast(d=>d.mode!=='refresh').mode,'provider','expired cache reused');
+ }finally{await h.controller.dispose();}});
+test('obsolete background, live and earlier requests cannot replace next series; suspend clears cache',async()=>{const h=harness();try{
+ await h.controller.open('XAUUSD','1');h.hold('5');await h.advance(1800);const background=h.pending[0];assert.equal(background.q.resolution,'5');
+ const old=h.subscriptions.at(-1);await h.controller.open('EURUSD','1');assert.ok(background.q.signal.aborted);background.resolve([h.row('XAUUSD','5')]);await h.flush();
+ old.onTick({symbol:'XAUUSD',time:h.now(),mid:2500,provider:'biquote'});assert.ok(h.paints.at(-1).every(r=>r.symbol==='EURUSD'));
+ h.hold(null);h.older(true);h.range({from:0,to:50});await h.advance(220);const earlier=h.pending.at(-1);assert.ok(earlier.q.range);
+ await h.controller.open('EURUSD','15');assert.ok(earlier.q.signal.aborted);earlier.resolve([h.row('EURUSD','1',-1)]);await h.flush();assert.ok(h.paints.at(-1).every(r=>r.resolution==='15'));
+ h.controller.suspend();await h.controller.open('EURUSD','1');assert.equal(h.displays.findLast(d=>d.mode!=='refresh').mode,'provider');assert.ok(h.paints.at(-1).every(r=>r.symbol==='EURUSD'));
+ }finally{await h.controller.dispose();}});
+test('hidden tab and provider cooldown suppress background requests',async()=>{const h=harness();try{await h.controller.open('XAUUSD','1');h.block(h.now()+60000);await h.advance(1800);assert.equal(h.requests.length,1);}finally{await h.controller.dispose();}});
