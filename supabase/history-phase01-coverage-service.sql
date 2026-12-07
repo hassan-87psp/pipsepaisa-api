@@ -11,9 +11,9 @@ ALTER TABLE psp_history_admin.coverage_snapshot ENABLE ROW LEVEL SECURITY;
 REVOKE ALL ON psp_history_admin.coverage_snapshot FROM PUBLIC,anon,authenticated;
 CREATE FUNCTION psp_history_admin.read_coverage() RETURNS jsonb
 LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path='' AS $$
-DECLARE cached jsonb; captured timestamptz; result jsonb; recovery jsonb;
+DECLARE cached jsonb; captured timestamptz; result jsonb; recovery jsonb; imports jsonb;
 BEGIN
- IF auth.uid() IS NULL OR NOT psp_chart_security.is_owner_session() THEN
+ IF auth.uid() IS NULL OR psp_chart_security.is_owner_session() IS DISTINCT FROM true THEN
   RAISE EXCEPTION 'Access denied' USING ERRCODE='42501';
  END IF;
  SELECT payload,captured_at INTO cached,captured FROM psp_history_admin.coverage_snapshot WHERE singleton;
@@ -50,13 +50,17 @@ BEGIN
   'observed_today',coalesce(sum(observed_today),0),'first_candle',min(first_candle),'last_candle',max(last_candle),'enabled_series',count(*) FILTER(WHERE enabled),'ok_series',count(*) FILTER(WHERE enabled AND last_status='ok'),
   'invalid_rows',coalesce(sum(invalid_rows),0),'unknown_upstream',coalesce(sum(unknown_upstream),0),'archive_bytes',pg_total_relation_size('psp_gold_archive.candles'::regclass)+pg_total_relation_size('psp_market_archive.candles'::regclass),
   'database_bytes',pg_database_size(current_database()),'configured_collector_row_limit',6300000,'configured_collector_database_byte_limit',2000000000,'tested_isolated_capacity',6300000,
-  'coverage',coalesce(jsonb_agg(to_jsonb(matrix) ORDER BY archive,symbol,interval_key),'[]'::jsonb),'imports',jsonb_build_object('state','not-activated'))
+  'coverage',coalesce(jsonb_agg(to_jsonb(matrix) ORDER BY archive,symbol,interval_key),'[]'::jsonb))
  INTO result FROM matrix;
  IF to_regclass('psp_history_v2.gaps') IS NULL THEN recovery:=jsonb_build_object('state','not-activated');
  ELSE
   EXECUTE 'SELECT jsonb_build_object(''state'',''registry-present'',''pending'',count(*) FILTER(WHERE status IN (''pending'',''retry'',''leased'')),''recovered'',count(*) FILTER(WHERE status=''recovered''),''terminal'',count(*) FILTER(WHERE status=''terminal''),''covered_count'',coalesce(sum(covered_count),0)) FROM psp_history_v2.gaps' INTO recovery;
  END IF;
- result:=result||jsonb_build_object('recovery',recovery);
+ IF to_regclass('psp_history_v2.import_jobs') IS NULL THEN imports:=jsonb_build_object('state','not-activated');
+ ELSE
+  EXECUTE 'SELECT jsonb_build_object(''state'',''registry-present'',''staging'',count(*) FILTER(WHERE state=''staging''),''committed'',count(*) FILTER(WHERE state=''committed''),''cancelled'',count(*) FILTER(WHERE state=''cancelled'')) FROM psp_history_v2.import_jobs' INTO imports;
+ END IF;
+ result:=result||jsonb_build_object('recovery',recovery,'imports',imports);
  INSERT INTO psp_history_admin.coverage_snapshot(singleton,captured_at,payload) VALUES(true,captured,result)
  ON CONFLICT(singleton) DO UPDATE SET captured_at=excluded.captured_at,payload=excluded.payload;
  RETURN result;
