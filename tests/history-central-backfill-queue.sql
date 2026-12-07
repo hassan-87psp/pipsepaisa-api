@@ -1,4 +1,6 @@
 \set ON_ERROR_STOP on
+CREATE ROLE anon NOLOGIN;
+CREATE ROLE authenticated NOLOGIN;
 \ir history-shadow-schema.sql
 \ir ../supabase/history-phase01-gap-queue.sql
 \ir ../supabase/history-phase01-import-state.sql
