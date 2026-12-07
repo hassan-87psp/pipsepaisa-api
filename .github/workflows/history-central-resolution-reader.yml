@@ -1,0 +1,22 @@
+name: Central historical resolution reader
+on:
+  pull_request:
+    paths:
+      - 'lib/history-central-resolution-reader.mjs'
+      - 'lib/historical-candle-aggregation.mjs'
+      - 'tests/history-central-resolution-reader.test.mjs'
+      - '.github/workflows/history-central-resolution-reader.yml'
+permissions:
+  contents: read
+jobs:
+  acceptance:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: node --test tests/history-central-resolution-reader.test.mjs tests/historical-candle-aggregation.test.mjs
