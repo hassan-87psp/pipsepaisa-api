@@ -105,3 +105,17 @@ test('Gold API proxy is disabled by default and rejects corrupt or mixed price h
  body={...page,nextBefore:now};assert.equal((await proxy(req)).status,503);
  body={...page,bars:[],nextBefore:null};assert.equal((await proxy(req)).status,200);
 });
+
+
+test('Hugging Face candidate audit validates schema without inventing timezone or production approval',async()=>{
+ const {auditRows,parseHeader,parseCandidate}=await import('../scripts/audit-hf-gold-candidate.mjs');
+ const header='datetime,<open>,<high>,<low>,<close>,<tickvol>';
+ const a='2011-11-01 01:00:00,1710.45,1710.75,1710,1710.15,121';
+ const b='2011-11-01 01:02:00,1711.35,1711.35,1711,1711.35,46';
+ const clean=await auditRows([header,a,b]);assert.equal(clean.uniqueRows,2);assert.equal(clean.structuralPass,true);assert.equal(clean.observedGapSlots,1);assert.equal(clean.productionReady,false);assert.equal(clean.timezoneVerified,false);
+ const duplicate=await auditRows([header,a,a,b]);assert.equal(duplicate.adjacentDuplicates,1);assert.equal(duplicate.uniqueRows,2);assert.equal(duplicate.structuralPass,false);
+ const disorder=await auditRows([header,b,a]);assert.equal(disorder.outOfOrder,1);assert.equal(disorder.uniqueRows,null);
+ const bad=await auditRows([header,a,a.replace('1710.75','1600')]);assert.equal(bad.invalid,1);
+ assert.throws(()=>parseHeader('time,close'),/header/);
+ assert.throws(()=>parseCandidate(a.replace('2011-11-01','2011-11-31'),parseHeader(header)),/date/);
+});
