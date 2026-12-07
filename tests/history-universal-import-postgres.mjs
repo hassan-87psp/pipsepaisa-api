@@ -1,0 +1,32 @@
+import assert from 'node:assert/strict';
+import {spawnSync} from 'node:child_process';
+import {gzipSync} from 'node:zlib';
+import {importHistoricalDataset,cancelHistoricalImport} from '../lib/history-universal-import.mjs';
+import {createPostgresHistoryImportRepository} from '../lib/history-import-postgres-repository.mjs';
+// Fixture-only adapter. No production connection string, credentials or user data.
+assert.equal(process.env.PGHOST,'127.0.0.1');assert.equal(process.env.PGDATABASE,'history_fixture');assert.equal(process.env.PGUSER,'postgres');
+function psql(sql,params=[]){const args=['-X','-At','-v','ON_ERROR_STOP=1'];const input=sql.replace(/\$(\d+)/g,(_,n)=>{const encoded=Buffer.from(String(params[Number(n)-1]),'utf8').toString('base64');return "convert_from(decode('"+encoded+"','base64'),'UTF8')";})+';\n';const r=spawnSync('psql',args,{input,encoding:'utf8',maxBuffer:4*1024*1024});if(r.status!==0)throw Error(r.stderr||r.error?.message||'Fixture SQL failed');return r.stdout.trim();}
+assert.equal(psql('SELECT current_database()'),'history_fixture');
+const query=async(sql,params)=>{const value=psql(sql,params);return{rows:value?[{row:JSON.parse(value)}]:[]};};
+const repo=createPostgresHistoryImportRepository({query});
+const seriesId=Number(psql("INSERT INTO psp_history_v2.series(collection_provider,upstream_source,instrument,source_symbol,timeframe,price_basis,source_timezone,volume_type,calendar_id,origin,rights_state,rights_evidence_ref) VALUES('fixture-adapter','fixture-original','XAUUSD','GOLD','M1','bid','UTC','tick','fixture-calendar','native','approved','fixture-only') RETURNING id").split('\n')[0]);assert.ok(Number.isSafeInteger(seriesId));
+const manifest={seriesId,provider:'fixture-adapter',upstreamSource:'fixture-original',instrument:'XAUUSD',sourceSymbol:'GOLD',timeframe:'M1',priceBasis:'bid',volumeType:'tick',calendarId:'fixture-calendar',inputTimezone:'UTC',revision:'fixture-only'};
+const row=i=>({symbol:'GOLD',timeframe:'M1',openTime:new Date(Date.UTC(2024,0,1)+i*60000).toISOString().replace('.000Z','Z'),open:100,high:103,low:99,close:102,volume:5});
+const data=Array.from({length:1001},(_,i)=>row(i)),args={owner:'fixture-owner',manifest,repo,authorize:async({owner})=>owner==='fixture-owner',clock:()=>Date.UTC(2026,11,7)};
+let interrupted=false;
+const wrapper={...repo,append:async(id,offset,rows)=>{if(offset===1000&&!interrupted){interrupted=true;throw Error('simulated process interruption');}return repo.append(id,offset,rows);}};
+await assert.rejects(importHistoricalDataset({...args,repo:wrapper,filename:'test.json.gz',input:gzipSync(JSON.stringify(data))}),/interruption/);
+assert.equal(Number(psql('SELECT count(*) FROM psp_history_v2.candles WHERE series_id=$1::bigint',[seriesId])),0);
+assert.equal(Number(psql('SELECT processed_rows FROM psp_history_v2.import_jobs WHERE series_id=$1::bigint',[seriesId])),1000);
+const header=['symbol','timeframe','openTime','open','high','low','close','volume'];const csv=Buffer.from(header.join(',')+'\n'+data.map(r=>header.map(k=>r[k]).join(',')).join('\n')+'\n');
+const complete=await importHistoricalDataset({...args,filename:'test.csv',input:csv});assert.equal(complete.state,'committed');assert.equal(complete.inserted_rows,1001);
+assert.equal(Number(psql('SELECT count(*) FROM psp_history_v2.candles WHERE series_id=$1::bigint',[seriesId])),1001);
+assert.equal((await importHistoricalDataset({...args,filename:'test.json.gz',input:gzipSync(JSON.stringify(data))})).id,complete.id);
+await assert.rejects(importHistoricalDataset({...args,filename:'conflict.json',input:Buffer.from(JSON.stringify([{...row(0),close:101}]))}),/Conflict with permanent candle/);
+const pending=Number(psql("SELECT id FROM psp_history_v2.import_jobs WHERE series_id=$1::bigint AND state='staging'",[seriesId]));await cancelHistoricalImport({...args,jobId:pending});
+assert.equal(Number(psql("SELECT count(*) FROM psp_history_v2.import_stage WHERE job_id=$1::bigint",[pending])),0);
+assert.equal(Number(psql('SELECT close_price FROM psp_history_v2.candles WHERE series_id=$1::bigint ORDER BY open_time LIMIT 1',[seriesId])),102);
+await assert.rejects(importHistoricalDataset({...args,owner:'other-account',filename:'no.json',input:Buffer.from(JSON.stringify([row(1002)]))}),/authorization/);
+psql("UPDATE psp_history_v2.series SET rights_state='revoked' WHERE id=$1::bigint",[seriesId]);
+await assert.rejects(importHistoricalDataset({...args,filename:'revoked.json',input:Buffer.from(JSON.stringify([row(1002)]))}),/rights/);
+console.log('UNIVERSAL_IMPORT_ACTUAL_POSTGRES_PASS',JSON.stringify({rows:1001,interruptedOffset:1000,resumedFromDifferentFormat:true,repeatIdempotent:true,conflictRolledBack:true,cancelled:true,unauthorizedRejected:true,revokedRejected:true}));
