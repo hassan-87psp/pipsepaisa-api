@@ -19,7 +19,7 @@ CREATE UNIQUE INDEX ON fixture_slots(slot);
 SELECT count(*) AS synthetic_series FROM psp_history_v2.series WHERE collection_provider LIKE 'synthetic-%';
 SQL
 previous=0
-for target in 2000000 4000000 6300000 10000000; do
+for target in 10000 100000 500000 1000000 5000000 10000000; do
   echo "SYNTHETIC_MULTI_TARGET=$target"
   START=$(date +%s%N)
   pids=()
@@ -64,7 +64,10 @@ SQL
     pids+=("$!")
   done
   for pid in "${pids[@]}"; do wait "$pid"; done
-  for i in 0 1 2 3; do [[ "$(cat "/tmp/history-multi-read-$i.txt")" == "1000" ]] || exit 1; done
+  for i in 0 1 2 3; do
+    expected=$(psql -X -Atc "SELECT least(1000,count(*)) FROM psp_history_v2.candles WHERE series_id=(SELECT id FROM psp_history_v2.series WHERE collection_provider LIKE 'synthetic-%' AND timeframe='M1' ORDER BY id OFFSET $i LIMIT 1)")
+    [[ "$expected" -gt 0 && "$(cat "/tmp/history-multi-read-$i.txt")" == "$expected" ]] || exit 1
+  done
   echo "SYNTHETIC_MULTI_CONCURRENT_READ_MS=$(( ($(date +%s%N)-START)/1000000 ))"
   docker stats --no-stream --format 'SYNTHETIC_DATABASE_CONTAINER_MEMORY={{.MemUsage}}' "$PG_CONTAINER"
   previous=$target

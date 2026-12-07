@@ -36,5 +36,7 @@ jobs:
         with:
           node-version: '22'
       - run: node --check lib/history-central-worker.mjs && node --check lib/history-central-queue-postgres.mjs
-      - run: node --test tests/history-central-symbol-plan.test.mjs
+      - run: node --test tests/history-central-symbol-plan.test.mjs tests/history-central-coverage.test.mjs
       - run: psql -X -v ON_ERROR_STOP=1 -f tests/history-central-symbol-enrollment.sql
+      - run: |
+          node --input-type=module -e 'import {CENTRAL_COVERAGE_SQL} from "./lib/history-central-coverage-postgres.mjs"; process.stdout.write(CENTRAL_COVERAGE_SQL.replaceAll("$1::bigint[]","ARRAY[1]::bigint[]")+";")' | psql -X -v ON_ERROR_STOP=1
