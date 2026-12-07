@@ -27,3 +27,13 @@ test('unexpected provider candle or invalid session evidence is rejected',async(
 
 test('verified gap queue uses stable full window identity and rejects conflicting calendar proof',async()=>{const f=fixture([bar(start)]);const result=await runCentralBackfillPage({...f.args,calendars:calendar([start,start+60000])});let calls=[];const query=async(sql,args)=>{calls.push({sql,args});return {rows:sql.startsWith('SELECT')?[{id:7,classification:'confirmed',calendar_evidence:'fixture-session-v1',expected_opens:[new Date(start),new Date(start+60000)]}]:[]};};const r=await enqueueCentralBackfillGap({query,manifest,result});assert.equal(r.gapId,'7');assert.equal(calls[0].args[3].length,2);assert.match(calls[0].sql,/ON CONFLICT/);await assert.rejects(enqueueCentralBackfillGap({query,manifest,result:{...result,calendarEvidence:'different'}}),/conflict/);});
 test('unverified gap cannot invoke durable queue',async()=>{let calls=0;const f=fixture([]);const result=await runCentralBackfillPage(f.args);await assert.rejects(enqueueCentralBackfillGap({query:async()=>{calls++},manifest,result}),/Verified/);assert.equal(calls,0);});
+test('native D1 page accepts the first 2000 UTC closed candle',async()=>{
+ const day=Date.UTC(2000,0,1),next=day+86400000,m={...manifest,timeframe:'D1'},s={...series,timeframe:'D1'};
+ let job=null;
+ const repo={series:async()=>s,start:async(id,sha,count)=>{job={id:1,series_id:id,dataset_sha256:sha,expected_rows:count,processed_rows:0,state:'staging'};return {...job};},append:async(_id,_offset,rows)=>{job.processed_rows+=rows.length;return {...job};},finish:async()=>{job.state='committed';return {...job};}};
+ const candle={...bar(day),timeframe:'D1'};
+ const providers={fixture:{readPage:async()=>({provider:m.provider,upstreamSource:m.upstreamSource,symbol:m.sourceSymbol,timeframe:'D1',priceBasis:m.priceBasis,inputTimezone:'UTC',bars:[candle]})}};
+ const calendars={'fixture-calendar':{expectedOpens:async()=>({calendarId:'fixture-calendar',evidence:'d1-fixture-session',opens:[day]})}};
+ const r=await runCentralBackfillPage({owner:'worker-owner',manifest:m,repo,authorize:async()=>true,providers,calendars,start:day,end:next,limit:1,clock:()=>next+86400000});
+ assert.equal(r.state,'committed-window');assert.equal(r.nextStart,next);assert.equal(r.returned,1);
+});

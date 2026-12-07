@@ -1,7 +1,7 @@
 // Private server-only scheduler entry. No public endpoint or default provider activation.
 import {createCentralBackfillQueue} from '../lib/history-central-queue-postgres.mjs';
 import {createPostgresHistoryImportRepository} from '../lib/history-import-postgres-repository.mjs';
-import {runCentralHistoryWorker} from '../lib/history-central-worker.mjs';
+import {runCentralHistoryWorkerPool,createProviderRequestGate} from '../lib/history-central-worker.mjs';
 import {createCentralRecoveryRepository} from '../lib/history-central-recovery-postgres.mjs';
 import {runRecoveryOnce} from '../lib/history-recovery-worker.mjs';
 import {HISTORICAL_PROVIDER_REGISTRY,assertApprovedHistoricalSource} from '../lib/history-provider-registry.mjs';
@@ -14,12 +14,13 @@ export async function runScheduledHistoryTick({enabled,config,connect,signal,reg
  if(signal?.aborted)throw Error('Scheduler cancelled');
  if(!config||!text(config.owner,128)||!text(config.restoreEvidence,240)||!Array.isArray(config.approvedSeries)||config.approvedSeries.length<1||config.approvedSeries.length>500||!Number.isInteger(config.maxPages)||config.maxPages<1||config.maxPages>10||typeof connect!=='function')throw Error('Approved scheduler configuration required');
  const maxRecoveryPages=config.maxRecoveryPages??0;
- if(!Number.isInteger(maxRecoveryPages)||maxRecoveryPages<0||maxRecoveryPages>3)throw Error('Invalid recovery tick budget');
+ const concurrency=config.concurrency??1,providerMinIntervalMs=config.providerMinIntervalMs??1000;
+ if(!Number.isInteger(maxRecoveryPages)||maxRecoveryPages<0||maxRecoveryPages>3||!Number.isInteger(concurrency)||concurrency<1||concurrency>4||!Number.isInteger(providerMinIntervalMs)||providerMinIntervalMs<1000||providerMinIntervalMs>60000)throw Error('Invalid acquisition budget');
  const approvals=new Map();
  for(const a of config.approvedSeries){
   if(!Number.isSafeInteger(a?.seriesId)||a.seriesId<1||approvals.has(a.seriesId)||!text(a.rightsEvidence,512)||!text(a.availabilityEvidence,1000)||Object.keys(identity).some(k=>!text(a[k],240)))throw Error('Invalid explicit series approval');
   const source=assertApprovedHistoricalSource(registry,a);
-  approvals.set(a.seriesId,Object.freeze({...a,maxBarsPerRequest:source.collectionLimits.maxBarsPerRequest}));
+  approvals.set(a.seriesId,Object.freeze({...a,maxBarsPerRequest:source.collectionLimits.maxBarsPerRequest,requestsPerMinute:source.collectionLimits.requestsPerMinute}));
  }
  const conn=await connect({signal});
  try{
@@ -28,6 +29,12 @@ export async function runScheduledHistoryTick({enabled,config,connect,signal,reg
    if(!Object.hasOwn(conn.providers,a.provider)||typeof conn.providers[a.provider]?.readPage!=='function'||!Object.hasOwn(conn.calendars,a.calendarId)||typeof conn.calendars[a.calendarId]?.expectedOpens!=='function')throw Error('Approved source adapter missing');
   }
   if(maxRecoveryPages>0)for(const a of approvals.values())if(typeof conn.providers[a.provider]?.readRange!=='function')throw Error('Approved recovery adapter missing');
+  const intervals=Object.create(null),selected=Object.create(null);
+  for(const a of approvals.values()){
+   selected[a.provider]=conn.providers[a.provider];
+   intervals[a.provider]=Math.max(intervals[a.provider]??0,providerMinIntervalMs,Math.ceil(60000/a.requestsPerMinute));
+  }
+  const gatedProviders=createProviderRequestGate(selected,intervals);
   const query=(sql,params)=>conn.query(sql,params);
   const repo=createPostgresHistoryImportRepository({query});
   const baseQueue=createCentralBackfillQueue({query});
@@ -41,19 +48,19 @@ export async function runScheduledHistoryTick({enabled,config,connect,signal,reg
     return null;
    }
    return lease;
-  },settle:baseQueue.settle};
+  },phase:baseQueue.phase,settle:baseQueue.settle};
   const authorize=async({owner,manifest,series})=>{
    const a=approvals.get(manifest.seriesId);
    return owner===config.owner&&!!a&&matches(manifest,a)&&matches(series,a,true)&&series.rights_state==='approved'&&series.rights_evidence_ref===a.rightsEvidence;
   };
-  const outcomes=await runCentralHistoryWorker({queue,repo,query,owner:config.owner,authorize,providers:conn.providers,calendars:conn.calendars,maxPages:config.maxPages,signal});
+  const outcomes=await runCentralHistoryWorkerPool({queue,repo,query,owner:config.owner,authorize,providers:gatedProviders,calendars:conn.calendars,maxPages:config.maxPages,concurrency,signal});
   const counts={};for(const {state} of outcomes)counts[state]=(counts[state]??0)+1;
   const recoveryCounts={};
   if(maxRecoveryPages>0&&!signal?.aborted){
    const recovery=createCentralRecoveryRepository({query,approvedSeries:[...approvals.keys()]});
    await query('SELECT psp_history_v2.retire_expired_gaps(clock_timestamp())',[]);
    for(let i=0;i<maxRecoveryPages&&!signal?.aborted;i++){
-    const result=await runRecoveryOnce({repo:recovery,providers:conn.providers,token:randomUUID,signal,authorize:s=>{
+    const result=await runRecoveryOnce({repo:recovery,providers:gatedProviders,token:randomUUID,signal,authorize:s=>{
      const a=approvals.get(s.id);
      return !!a&&a.provider===s.collectionProvider&&a.upstreamSource===s.upstreamSource&&a.instrument===s.instrument&&a.sourceSymbol===s.sourceSymbol&&a.timeframe===s.timeframe&&a.priceBasis===s.priceBasis&&a.volumeType===s.volumeType&&a.sourceTimezone===s.sourceTimezone&&a.calendarId===s.calendarId&&a.rightsEvidence===s.rightsEvidenceRef;
     }});

@@ -40,7 +40,7 @@ LANGUAGE plpgsql SECURITY INVOKER SET search_path=pg_catalog,psp_history_v2 AS $
 DECLARE j psp_history_v2.import_jobs%ROWTYPE;s psp_history_v2.series%ROWTYPE;
 BEGIN
  SELECT * INTO STRICT s FROM psp_history_v2.series WHERE id=p_series FOR SHARE;
- IF s.rights_state<>'approved' OR s.source_timezone<>'UTC' OR s.origin<>'native' OR s.timeframe NOT IN ('M1','M2','M3','M5','M10','M15','M30','M45','H1','H2','H3','H4','H6','H8','H12') THEN RAISE EXCEPTION 'Approved fixed UTC native series required';END IF;
+ IF s.rights_state<>'approved' OR s.source_timezone<>'UTC' OR s.origin<>'native' OR s.timeframe NOT IN ('M1','M2','M3','M5','M10','M15','M30','M45','H1','H2','H3','H4','H6','H8','H12','D1') THEN RAISE EXCEPTION 'Approved fixed UTC native series required';END IF;
  INSERT INTO psp_history_v2.import_jobs(series_id,dataset_sha256,expected_rows) VALUES(p_series,p_sha,p_rows) ON CONFLICT(series_id,dataset_sha256) DO NOTHING;
  SELECT * INTO STRICT j FROM psp_history_v2.import_jobs WHERE series_id=p_series AND dataset_sha256=p_sha;
  IF j.expected_rows<>p_rows THEN RAISE EXCEPTION 'Dataset identity conflict';END IF;
@@ -61,13 +61,13 @@ BEGIN
  IF FOUND THEN IF b.payload_sha256<>sha OR b.row_count<>n THEN RAISE EXCEPTION 'Conflicting batch replay';END IF;RETURN j;END IF;
  IF j.state<>'staging' OR j.processed_rows<>p_offset OR p_offset+n>j.expected_rows THEN RAISE EXCEPTION 'Invalid import cursor';END IF;
  IF pg_database_size(current_database())>=2000000000 OR (SELECT count(*) FROM psp_history_v2.import_stage)+n>600000 THEN RAISE EXCEPTION 'Import staging capacity exhausted';END IF;
- w:=CASE s.timeframe WHEN 'M1' THEN 60 WHEN 'M2' THEN 120 WHEN 'M3' THEN 180 WHEN 'M5' THEN 300 WHEN 'M10' THEN 600 WHEN 'M15' THEN 900 WHEN 'M30' THEN 1800 WHEN 'M45' THEN 2700 WHEN 'H1' THEN 3600 WHEN 'H2' THEN 7200 WHEN 'H3' THEN 10800 WHEN 'H4' THEN 14400 WHEN 'H6' THEN 21600 WHEN 'H8' THEN 28800 WHEN 'H12' THEN 43200 END;
+ w:=CASE s.timeframe WHEN 'M1' THEN 60 WHEN 'M2' THEN 120 WHEN 'M3' THEN 180 WHEN 'M5' THEN 300 WHEN 'M10' THEN 600 WHEN 'M15' THEN 900 WHEN 'M30' THEN 1800 WHEN 'M45' THEN 2700 WHEN 'H1' THEN 3600 WHEN 'H2' THEN 7200 WHEN 'H3' THEN 10800 WHEN 'H4' THEN 14400 WHEN 'H6' THEN 21600 WHEN 'H8' THEN 28800 WHEN 'H12' THEN 43200 WHEN 'D1' THEN 86400 END;
  IF w IS NULL THEN RAISE EXCEPTION 'Unsupported fixed interval';END IF;
  FOR r IN SELECT value FROM jsonb_array_elements(p_rows) LOOP
   IF jsonb_typeof(r) IS DISTINCT FROM 'object' OR NOT (r ?& ARRAY['openTime','endTime','open','high','low','close','volume','revision']) OR (SELECT count(*) FROM jsonb_object_keys(r))<>8 OR jsonb_typeof(r->'open') IS DISTINCT FROM 'number' OR jsonb_typeof(r->'high') IS DISTINCT FROM 'number' OR jsonb_typeof(r->'low') IS DISTINCT FROM 'number' OR jsonb_typeof(r->'close') IS DISTINCT FROM 'number' OR jsonb_typeof(r->'revision') IS DISTINCT FROM 'string' THEN RAISE EXCEPTION 'Malformed candle';END IF;
   IF NOT coalesce(r->>'openTime'~'^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$',false) OR NOT coalesce(r->>'endTime'~'^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$',false) THEN RAISE EXCEPTION 'Canonical UTC timestamps required';END IF;
   t:=(r->>'openTime')::timestamptz;e:=(r->>'endTime')::timestamptz;
-  IF t<='2000-01-01'::timestamptz OR e>clock_timestamp() OR e<>t+make_interval(secs=>w) OR mod(extract(epoch from t),w)<>0 THEN RAISE EXCEPTION 'Invalid candle boundary';END IF;
+  IF t<'2000-01-01'::timestamptz OR e>clock_timestamp() OR e<>t+make_interval(secs=>w) OR mod(extract(epoch from t),w)<>0 THEN RAISE EXCEPTION 'Invalid candle boundary';END IF;
   IF (s.volume_type IN ('none','unknown') AND r->'volume' IS DISTINCT FROM 'null'::jsonb) OR (s.volume_type IN ('tick','actual') AND jsonb_typeof(r->'volume') IS DISTINCT FROM 'number') THEN RAISE EXCEPTION 'Incompatible volume';END IF;
   INSERT INTO psp_history_v2.import_stage VALUES(p_job,t,e,(r->>'open')::numeric,(r->>'high')::numeric,(r->>'low')::numeric,(r->>'close')::numeric,(r->>'volume')::numeric,r->>'revision') ON CONFLICT(job_id,open_time) DO NOTHING;
   SELECT * INTO STRICT prior FROM psp_history_v2.import_stage WHERE job_id=p_job AND open_time=t;

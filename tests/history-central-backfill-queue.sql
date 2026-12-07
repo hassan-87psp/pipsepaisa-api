@@ -13,7 +13,7 @@ BEGIN
  IF psp_history_v2.claim_backfill(clock_timestamp(),t) IS NOT NULL THEN RAISE EXCEPTION 'Disabled job claimed';END IF;
  UPDATE psp_history_v2.backfill_jobs SET enabled=true;
  l:=psp_history_v2.claim_backfill(clock_timestamp(),t);
- IF l IS NULL OR l->>'id'<>'1' OR l->'manifest'->>'instrument'<>'XAUUSD' THEN RAISE EXCEPTION 'Lease missing';END IF;
+ IF l IS NULL OR l->>'id'<>'1' OR l->'manifest'->>'instrument'<>'XAUUSD' OR (SELECT phase FROM psp_history_v2.backfill_jobs WHERE id=1)<>'downloading' THEN RAISE EXCEPTION 'Lease missing';END IF;
  IF psp_history_v2.claim_backfill(clock_timestamp(),gen_random_uuid()) IS NOT NULL THEN RAISE EXCEPTION 'Duplicate lease';END IF;
  BEGIN PERFORM psp_history_v2.settle_backfill(1,gen_random_uuid(),clock_timestamp(),'advance','2024-01-06 00:02 UTC',NULL,'fixture closure','{}',NULL,NULL);EXCEPTION WHEN raise_exception THEN blocked:=true;END;
  IF NOT blocked THEN RAISE EXCEPTION 'Stale lease accepted';END IF;
@@ -22,8 +22,28 @@ BEGIN
  IF NOT blocked THEN RAISE EXCEPTION 'Missing candle advanced';END IF;
  PERFORM psp_history_v2.settle_backfill(1,t,clock_timestamp(),'advance','2024-01-06 00:02 UTC',NULL,'fixture closure','{}',NULL,NULL);
  SELECT * INTO j FROM psp_history_v2.backfill_jobs WHERE id=1;
- IF j.status<>'done' OR j.cursor_at<>j.target_end OR j.lease_token IS NOT NULL THEN RAISE EXCEPTION 'Completion not persisted';END IF;
+ IF j.status<>'done' OR j.phase<>'completed' OR j.cursor_at<>j.target_end OR j.lease_token IS NOT NULL OR j.confirmed_closures<>2 OR j.last_successful_at IS NULL THEN RAISE EXCEPTION 'Completion not persisted';END IF;
  IF has_table_privilege('fixture_anon','psp_history_v2.backfill_jobs','SELECT') THEN RAISE EXCEPTION 'Queue exposed';END IF;
+END $$;
+INSERT INTO psp_history_v2.candles(series_id,open_time,end_time,open_price,high_price,low_price,close_price,volume,is_closed,is_incomplete,source_revision)
+VALUES(1,'2024-01-06 00:02 UTC','2024-01-06 00:03 UTC',100,101,99,100,1,true,false,'fixture');
+INSERT INTO psp_history_v2.import_jobs(series_id,dataset_sha256,expected_rows,processed_rows,state,finished_at,inserted_rows)
+VALUES(1,repeat('a',64),1,1,'committed',clock_timestamp(),1);
+INSERT INTO psp_history_v2.backfill_jobs(series_id,revision,start_at,cursor_at,target_end,page_slots,enabled)
+VALUES(1,'counted','2024-01-06 00:02 UTC','2024-01-06 00:02 UTC','2024-01-06 00:03 UTC',1,true);
+DO $$
+DECLARE l jsonb;t uuid:=gen_random_uuid();j psp_history_v2.backfill_jobs%ROWTYPE;rejected boolean:=false;
+BEGIN
+ l:=psp_history_v2.claim_backfill(clock_timestamp(),t);
+ IF l->>'id'<>'2' THEN RAISE EXCEPTION 'Counted job not claimed';END IF;
+ PERFORM psp_history_v2.mark_backfill_phase(2,t,clock_timestamp(),'validating');
+ PERFORM psp_history_v2.mark_backfill_phase(2,t,clock_timestamp(),'ready-for-import');
+ PERFORM psp_history_v2.mark_backfill_phase(2,t,clock_timestamp(),'importing');
+ BEGIN PERFORM psp_history_v2.settle_backfill(2,t,clock_timestamp(),'advance','2024-01-06 00:03 UTC',NULL,'fixture session',ARRAY['2024-01-06 00:02 UTC']::timestamptz[],1,NULL,2);EXCEPTION WHEN OTHERS THEN rejected:=true;END;
+ IF NOT rejected THEN RAISE EXCEPTION 'Unproved downloaded count accepted';END IF;
+ PERFORM psp_history_v2.settle_backfill(2,t,clock_timestamp(),'advance','2024-01-06 00:03 UTC',NULL,'fixture session',ARRAY['2024-01-06 00:02 UTC']::timestamptz[],1,NULL,1);
+ SELECT * INTO j FROM psp_history_v2.backfill_jobs WHERE id=2;
+ IF j.status<>'done' OR j.phase<>'completed' OR j.downloaded_rows<>1 OR j.validated_rows<>1 OR j.imported_rows<>1 OR j.duplicate_rows<>0 OR j.cursor_at<>j.target_end THEN RAISE EXCEPTION 'Verified checkpoint counts not persisted';END IF;
 END $$;
 INSERT INTO psp_history_v2.backfill_jobs(series_id,revision,start_at,cursor_at,target_end,page_slots,enabled,status,attempts,lease_token,lease_until)
 VALUES(1,'expired','2024-01-07 UTC','2024-01-07 UTC','2024-01-07 00:02 UTC',2,true,'leased',8,gen_random_uuid(),clock_timestamp()-interval '1 second');

@@ -19,7 +19,7 @@ CREATE UNIQUE INDEX ON fixture_slots(slot);
 SELECT count(*) AS synthetic_series FROM psp_history_v2.series WHERE collection_provider LIKE 'synthetic-%';
 SQL
 previous=0
-for target in 2000000 4000000 6300000 10000000; do
+for target in 10000 100000 500000 1000000 5000000 10000000; do
   echo "SYNTHETIC_MULTI_TARGET=$target"
   START=$(date +%s%N)
   pids=()
