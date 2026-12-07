@@ -31,11 +31,12 @@ SQL
   echo "SYNTHETIC_CONCURRENT_4_READS_MS=$(( ($(date +%s%N)-START)/1000000 ))"
 done
 START=$(date +%s%N)
-pg_dump --schema=psp_history_v2 --no-owner --no-privileges --format=custom --file=/tmp/history-fixture.dump
+[[ -n "${PG_CONTAINER:-}" && "$(docker inspect --format '{{.Config.Image}}' "$PG_CONTAINER")" == 'postgres:17.6' ]] || { echo 'Refusing non-fixture backup target'; exit 1; }
+docker exec "$PG_CONTAINER" pg_dump -U postgres -d history_fixture --schema=psp_history_v2 --no-owner --no-privileges --format=custom > /tmp/history-fixture.dump
 echo "SYNTHETIC_BACKUP_BYTES=$(stat -c %s /tmp/history-fixture.dump) DUMP_MS=$(( ($(date +%s%N)-START)/1000000 ))"
-createdb history_fixture_restore
+docker exec "$PG_CONTAINER" createdb -U postgres history_fixture_restore
 START=$(date +%s%N)
-pg_restore --exit-on-error --no-owner --no-privileges --dbname=history_fixture_restore /tmp/history-fixture.dump
+docker exec -i "$PG_CONTAINER" pg_restore -U postgres --exit-on-error --no-owner --no-privileges --dbname=history_fixture_restore < /tmp/history-fixture.dump
 restored=$(psql -X -d history_fixture_restore -Atc 'SELECT count(*) FROM psp_history_v2.candles')
 [[ "$restored" == "1000001" ]] || exit 1
 echo "SYNTHETIC_RESTORE_ROWS=$restored RESTORE_MS=$(( ($(date +%s%N)-START)/1000000 ))"
