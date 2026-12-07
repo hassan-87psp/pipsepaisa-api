@@ -13,6 +13,9 @@ function harness({archive=true}={}){
  let clock=Date.UTC(2026,11,7,6),seq=0;const timers=new Map();
  const ctx=vm.createContext({AbortController,AbortSignal,document:{hidden:false},console,setTimeout:(fn,ms)=>{const id=++seq;timers.set(id,{fn,at:clock+ms});return id;},clearTimeout:id=>timers.delete(id),setInterval:()=>++seq,clearInterval:()=>{}});
  vm.runInContext(html.slice(coreStart,coreEnd),ctx);
+ const marketEnd=html.indexOf('})();',html.indexOf("Object.defineProperty(globalThis,'PSPMarketData'"))+5;
+ const marketStart=html.lastIndexOf("(()=>{'use strict';",html.indexOf('const TF=Object.freeze'));
+ assert.ok(marketStart>=coreEnd&&marketEnd>marketStart);vm.runInContext(html.slice(marketStart,marketEnd),ctx);
  vm.runInContext('const {timeframe,durations,historyCaps,historyRequestCap,createIncrementalEngine,reconcileHistory,reconcileClosedCandle,isFreshQuote}=PSPBiquoteCore;'+html.slice(controllerStart,controllerEnd)+';globalThis.controllerFactory=createLiveChartController;',ctx);
  const requests=[],pending=[],subscriptions=[],paints=[],displays=[],quotes=[],histories=[];let rangeCb,hold=null,olderHold=false,fail=null,blocked=0,archiveMode='empty';const archiveRequests=[],archivePending=[];
  const row=(symbol,resolution,offset=0)=>{const width=ctx.PSPBiquoteCore.durations[ctx.PSPBiquoteCore.timeframe(resolution)],openTime=Math.floor(clock/width)*width-2*width+offset*width;const base=symbol==='XAUUSD'?2500:1.2;return {symbol,resolution,provider:'biquote',instrument:'BIQUOTE:'+symbol,providerSymbol:symbol,openTime,closeTime:openTime+width-1,open:base,high:base+.1,low:base-.1,close:base,volume:1,priceBasis:'provider-ohlc',isOpen:false,providerClosed:true};};
