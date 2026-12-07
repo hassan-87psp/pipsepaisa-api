@@ -51,6 +51,7 @@ LANGUAGE plpgsql SECURITY INVOKER SET search_path=pg_catalog,psp_history_v2 AS $
 DECLARE j psp_history_v2.import_jobs%ROWTYPE;s psp_history_v2.series%ROWTYPE;b psp_history_v2.import_batches%ROWTYPE;r jsonb;t timestamptz;e timestamptz;sha text;n integer;w integer;prior psp_history_v2.import_stage%ROWTYPE;
 BEGIN
  IF jsonb_typeof(p_rows) IS DISTINCT FROM 'array' OR pg_column_size(p_rows)>2097152 THEN RAISE EXCEPTION 'Invalid batch';END IF;
+ IF NOT pg_try_advisory_xact_lock(77120261207::bigint) THEN RAISE EXCEPTION 'Archive busy' USING ERRCODE='55P03';END IF;
  n:=jsonb_array_length(p_rows);IF n<1 OR n>1000 OR p_offset IS NULL OR p_offset<0 THEN RAISE EXCEPTION 'Invalid batch size or offset';END IF;
  sha:=encode(sha256(convert_to(p_rows::text,'UTF8')),'hex');
  SELECT * INTO STRICT j FROM psp_history_v2.import_jobs WHERE id=p_job FOR UPDATE;
@@ -59,6 +60,7 @@ BEGIN
  SELECT * INTO b FROM psp_history_v2.import_batches WHERE job_id=p_job AND offset_rows=p_offset;
  IF FOUND THEN IF b.payload_sha256<>sha OR b.row_count<>n THEN RAISE EXCEPTION 'Conflicting batch replay';END IF;RETURN j;END IF;
  IF j.state<>'staging' OR j.processed_rows<>p_offset OR p_offset+n>j.expected_rows THEN RAISE EXCEPTION 'Invalid import cursor';END IF;
+ IF pg_database_size(current_database())>=2000000000 OR (SELECT count(*) FROM psp_history_v2.import_stage)+n>600000 THEN RAISE EXCEPTION 'Import staging capacity exhausted';END IF;
  w:=CASE s.timeframe WHEN 'M1' THEN 60 WHEN 'M2' THEN 120 WHEN 'M3' THEN 180 WHEN 'M5' THEN 300 WHEN 'M10' THEN 600 WHEN 'M15' THEN 900 WHEN 'M30' THEN 1800 WHEN 'M45' THEN 2700 WHEN 'H1' THEN 3600 WHEN 'H2' THEN 7200 WHEN 'H3' THEN 10800 WHEN 'H4' THEN 14400 WHEN 'H6' THEN 21600 WHEN 'H8' THEN 28800 WHEN 'H12' THEN 43200 END;
  IF w IS NULL THEN RAISE EXCEPTION 'Unsupported fixed interval';END IF;
  FOR r IN SELECT value FROM jsonb_array_elements(p_rows) LOOP
@@ -78,6 +80,7 @@ CREATE FUNCTION psp_history_v2.finish_import(p_job bigint) RETURNS psp_history_v
 LANGUAGE plpgsql SECURITY INVOKER SET search_path=pg_catalog,psp_history_v2 AS $$
 DECLARE j psp_history_v2.import_jobs%ROWTYPE;s psp_history_v2.series%ROWTYPE;n integer;
 BEGIN
+ IF NOT pg_try_advisory_xact_lock(77120261207::bigint) THEN RAISE EXCEPTION 'Archive busy' USING ERRCODE='55P03';END IF;
  SELECT * INTO STRICT j FROM psp_history_v2.import_jobs WHERE id=p_job FOR UPDATE;
  SELECT * INTO STRICT s FROM psp_history_v2.series WHERE id=j.series_id FOR UPDATE;
  IF s.rights_state<>'approved' THEN RAISE EXCEPTION 'Storage rights revoked';END IF;
