@@ -32,6 +32,7 @@ jobs:
       PGUSER: postgres
       PGPASSWORD: fixture-only-local
       PGDATABASE: history_fixture
+      PG_CONTAINER: ${{ job.services.postgres.id }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
