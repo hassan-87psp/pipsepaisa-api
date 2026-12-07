@@ -39,3 +39,9 @@ test('obsolete background, live and earlier requests cannot replace next series;
  h.controller.suspend();await h.controller.open('EURUSD','1');assert.equal(h.displays.findLast(d=>d.mode!=='refresh').mode,'provider');assert.ok(h.paints.at(-1).every(r=>r.symbol==='EURUSD'));
  }finally{await h.controller.dispose();}});
 test('hidden tab and provider cooldown suppress background requests',async()=>{const h=harness();try{await h.controller.open('XAUUSD','1');h.block(h.now()+60000);await h.advance(1800);assert.equal(h.requests.length,1);}finally{await h.controller.dispose();}});
+
+test('recent instrument prefetch reuses common budget and preserves active instrument',async()=>{const h=harness();try{
+ await h.controller.open('XAUUSD','1');await h.controller.open('EURUSD','1');const painted=h.paints.length;
+ await h.advance(31000);assert.equal(h.requests.at(-1).symbol,'XAUUSD');assert.equal(h.requests.at(-1).resolution,'1');assert.equal(h.paints.length,painted);assert.equal(h.displays.at(-1).symbol,'EURUSD');
+ await h.controller.open('XAUUSD','1');assert.equal(h.displays.findLast(d=>d.mode!=='refresh').mode,'memory');
+ }finally{await h.controller.dispose();}});
