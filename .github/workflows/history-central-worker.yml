@@ -36,5 +36,5 @@ jobs:
         with:
           node-version: '22'
       - run: node --check lib/history-central-worker.mjs && node --check lib/history-central-queue-postgres.mjs
-      - run: node --test tests/history-central-backfill.test.mjs tests/history-universal-import.test.mjs
+      - run: node --test tests/history-central-worker.test.mjs tests/history-central-backfill.test.mjs tests/history-universal-import.test.mjs
       - run: psql -X -v ON_ERROR_STOP=1 -f tests/history-central-backfill-queue.sql
