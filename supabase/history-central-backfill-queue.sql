@@ -30,6 +30,9 @@ CREATE FUNCTION psp_history_v2.claim_backfill(p_now timestamptz,p_token uuid) RE
 DECLARE j psp_history_v2.backfill_jobs%ROWTYPE; s psp_history_v2.series%ROWTYPE;
 BEGIN
  IF p_now IS NULL OR p_token IS NULL OR abs(extract(epoch from clock_timestamp()-p_now))>60 THEN RAISE EXCEPTION 'Invalid claim';END IF;
+ -- Retire expired final attempts and terminal gaps rather than leaving them leased forever.
+ UPDATE psp_history_v2.backfill_jobs SET status='blocked',lease_token=NULL,lease_until=NULL,last_code='final-lease-expired' WHERE status='leased' AND attempts>=8 AND lease_until<=p_now;
+ UPDATE psp_history_v2.backfill_jobs b SET status='blocked',gap_id=NULL,last_code='gap-terminal' FROM psp_history_v2.gaps g WHERE b.status='gap' AND b.gap_id=g.id AND g.status='terminal';
  -- Gap recovery must prove every expected candle remains present before cursor advances.
  UPDATE psp_history_v2.backfill_jobs b SET cursor_at=g.gap_end,status=CASE WHEN g.gap_end=b.target_end THEN 'done' ELSE 'pending' END,gap_id=NULL,attempts=0,next_attempt=p_now
  FROM psp_history_v2.gaps g,psp_history_v2.series a
