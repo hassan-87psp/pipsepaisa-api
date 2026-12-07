@@ -1,0 +1,34 @@
+#!/usr/bin/env bash
+set -euo pipefail
+[[ "${PGHOST:-}" == "127.0.0.1" && "${PGDATABASE:-}" == "history_fixture" && "${PGUSER:-}" == "postgres" ]] || exit 1
+[[ -n "${PG_CONTAINER:-}" && "$(docker inspect --format '{{.Config.Image}}' "$PG_CONTAINER")" == 'postgres:17.6' ]] || exit 1
+psql -X -v ON_ERROR_STOP=1 -f tests/history-integrated-bootstrap.sql
+files=(history-phase01-shadow-schema history-phase01-gap-queue history-phase01-import-state history-phase01-coverage-service history-phase01-collector-retry)
+work=$(mktemp -d); trap 'rm -rf "$work"' EXIT
+apply() {
+  local name="$1" file="supabase/$1.sql" sha previous
+  sha=$(sha256sum "$file" | cut -d' ' -f1)
+  previous=$(psql -X -Atc "SELECT sha256 FROM psp_history_deploy.applied WHERE name='$name'")
+  if [[ -n "$previous" ]]; then [[ "$previous" == "$sha" ]] || return 1; echo "MIGRATION_ALREADY_APPLIED $name"; return; fi
+  # Every checked-in migration has a single outer transaction; add ledger record to that transaction.
+  [[ $(grep -c '^BEGIN;$' "$file") == 1 && $(grep -c '^COMMIT;$' "$file") == 1 ]] || return 1
+  sed '/^BEGIN;$/d;/^COMMIT;$/d' "$file" > "$work/$name.sql"
+  { printf 'BEGIN;\n'; cat "$work/$name.sql"; printf "\nINSERT INTO psp_history_deploy.applied(name,sha256) VALUES('%s','%s');\nCOMMIT;\n" "$name" "$sha"; } | psql -X -v ON_ERROR_STOP=1
+}
+for f in "${files[@]}"; do apply "$f"; done
+for f in "${files[@]}"; do apply "$f"; done
+psql -X -v ON_ERROR_STOP=1 -f tests/history-integrated-verify.sql
+psql -X -v ON_ERROR_STOP=1 -f tests/history-import-state.sql
+# Confirm actual collector entrypoints still execute and queue fixture-only requests.
+psql -X -v ON_ERROR_STOP=1 -c "SELECT psp_gold_archive.collect_tick(),psp_market_archive.collect_tick(); SELECT fixture.assert((SELECT count(*) FROM net.fixture_requests)=2,'collector continuity failed');"
+# A failing additive transaction cannot leave an object or deployment ledger record.
+if psql -X -v ON_ERROR_STOP=1 -c "BEGIN; CREATE TABLE psp_history_deploy.rollback_probe(x int); INSERT INTO psp_history_deploy.applied VALUES('rollback-probe',repeat('0',64),now()); SELECT 1/0; COMMIT;"; then exit 1; fi
+psql -X -v ON_ERROR_STOP=1 -c "SELECT fixture.assert(to_regclass('psp_history_deploy.rollback_probe') IS NULL AND NOT EXISTS(SELECT 1 FROM psp_history_deploy.applied WHERE name='rollback-probe'),'migration rollback failed');"
+docker exec "$PG_CONTAINER" pg_dump -U postgres -d history_fixture --format=custom > "$work/fixture.dump"
+echo "ISOLATED_BACKUP_BYTES=$(stat -c %s "$work/fixture.dump")"
+sha256sum "$work/fixture.dump"
+docker exec "$PG_CONTAINER" createdb -U postgres history_restore_fixture
+docker exec -i "$PG_CONTAINER" pg_restore -U postgres --exit-on-error --dbname=history_restore_fixture < "$work/fixture.dump"
+psql -X -d history_restore_fixture -v ON_ERROR_STOP=1 -f tests/history-integrated-verify.sql
+psql -X -d history_restore_fixture -v ON_ERROR_STOP=1 -c "SELECT fixture.assert((SELECT count(*) FROM psp_history_v2.candles)=2 AND (SELECT count(*) FROM psp_history_v2.import_jobs WHERE state='committed')=1 AND (SELECT count(*) FROM psp_history_v2.import_stage)=0,'restored import reconciliation');"
+echo 'INTEGRATED_MIGRATION_AND_ISOLATED_RESTORE_PASS'
