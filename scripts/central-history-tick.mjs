@@ -2,11 +2,16 @@
 import {createCentralBackfillQueue} from '../lib/history-central-queue-postgres.mjs';
 import {createPostgresHistoryImportRepository} from '../lib/history-import-postgres-repository.mjs';
 import {runCentralHistoryWorker} from '../lib/history-central-worker.mjs';
+import {createCentralRecoveryRepository} from '../lib/history-central-recovery-postgres.mjs';
+import {runRecoveryOnce} from '../lib/history-recovery-worker.mjs';
+import {randomUUID} from 'node:crypto';
 const text=(v,max)=>typeof v==='string'&&v.length>0&&v.length<=max&&v.trim()===v;
 export async function runScheduledHistoryTick({enabled,config,connect,signal}={}){
  if(enabled!==true)return {state:'disabled',processed:0,counts:{}};
  if(signal?.aborted)throw Error('Scheduler cancelled');
  if(!config||!text(config.owner,128)||!text(config.restoreEvidence,240)||!Array.isArray(config.approvedSeries)||config.approvedSeries.length<1||config.approvedSeries.length>500||!Number.isInteger(config.maxPages)||config.maxPages<1||config.maxPages>10||typeof connect!=='function')throw Error('Approved scheduler configuration required');
+ const maxRecoveryPages=config.maxRecoveryPages??0;
+ if(!Number.isInteger(maxRecoveryPages)||maxRecoveryPages<0||maxRecoveryPages>3)throw Error('Invalid recovery tick budget');
  const approvals=new Map();
  for(const a of config.approvedSeries){
   if(!Number.isSafeInteger(a?.seriesId)||a.seriesId<1||approvals.has(a.seriesId)||!text(a.rightsEvidence,512)||!text(a.provider,80)||!text(a.calendarId,120)||['unknown','not-reported'].includes(a.calendarId))throw Error('Invalid explicit series approval');
@@ -18,6 +23,7 @@ export async function runScheduledHistoryTick({enabled,config,connect,signal}={}
   for(const a of approvals.values()){
    if(!Object.hasOwn(conn.providers,a.provider)||typeof conn.providers[a.provider]?.readPage!=='function'||!Object.hasOwn(conn.calendars,a.calendarId)||typeof conn.calendars[a.calendarId]?.expectedOpens!=='function')throw Error('Approved source adapter missing');
   }
+  if(maxRecoveryPages>0)for(const a of approvals.values())if(typeof conn.providers[a.provider]?.readRange!=='function')throw Error('Approved recovery adapter missing');
   const query=(sql,params)=>conn.query(sql,params);
   const repo=createPostgresHistoryImportRepository({query});
   const baseQueue=createCentralBackfillQueue({query});
@@ -38,6 +44,19 @@ export async function runScheduledHistoryTick({enabled,config,connect,signal}={}
   };
   const outcomes=await runCentralHistoryWorker({queue,repo,query,owner:config.owner,authorize,providers:conn.providers,calendars:conn.calendars,maxPages:config.maxPages,signal});
   const counts={};for(const {state} of outcomes)counts[state]=(counts[state]??0)+1;
-  return {state:signal?.aborted?'cancelled':'finished',processed:outcomes.length,counts};
+  const recoveryCounts={};
+  if(maxRecoveryPages>0&&!signal?.aborted){
+   const recovery=createCentralRecoveryRepository({query,approvedSeries:[...approvals.keys()]});
+   await query('SELECT psp_history_v2.retire_expired_gaps(clock_timestamp())',[]);
+   for(let i=0;i<maxRecoveryPages&&!signal?.aborted;i++){
+    const result=await runRecoveryOnce({repo:recovery,providers:conn.providers,token:randomUUID,signal,authorize:s=>{
+     const a=approvals.get(s.id);
+     return !!a&&a.provider===s.collectionProvider&&a.calendarId===s.calendarId&&a.rightsEvidence===s.rightsEvidenceRef;
+    }});
+    recoveryCounts[result.state]=(recoveryCounts[result.state]??0)+1;
+    if(['idle','commit-unknown'].includes(result.state))break;
+   }
+  }
+  return {state:signal?.aborted?'cancelled':'finished',processed:outcomes.length,counts,...(maxRecoveryPages?{recoveryCounts}:{})};
  }finally{if(typeof conn?.close==='function')await conn.close();}
 }
