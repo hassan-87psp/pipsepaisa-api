@@ -1,0 +1,45 @@
+name: Historical persistent gap queue acceptance
+on:
+  pull_request:
+    paths:
+      - 'supabase/history-phase01-gap-queue.sql'
+      - 'tests/history-gap-queue.sql'
+      - '.github/workflows/history-gap-queue.yml'
+permissions:
+  contents: read
+jobs:
+  benchmark:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    services:
+      postgres:
+        image: postgres:17.6
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: fixture-only-local
+          POSTGRES_DB: history_fixture
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d history_fixture"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 12
+    env:
+      PGHOST: 127.0.0.1
+      PGPORT: 5432
+      PGUSER: postgres
+      PGPASSWORD: fixture-only-local
+      PGDATABASE: history_fixture
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - env:
+          PG_CONTAINER: ${{ job.services.postgres.id }}
+        run: |
+          psql --version
+          pg_dump --version
+          sudo lscpu | grep -E '^CPU\(s\)|Model name' || true
+          free -h
+          psql -X -v ON_ERROR_STOP=1 -f tests/history-gap-queue.sql
