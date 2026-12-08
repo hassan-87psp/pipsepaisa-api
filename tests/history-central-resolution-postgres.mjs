@@ -35,8 +35,9 @@ for(const [target,width] of Object.entries(resolutions)){
  // service fallback remains deliberately restricted to the reviewed mappings.
  const daily=width===null,seriesId=approvals[daily?1:0].seriesId,end=daily?Date.UTC(2024,1,1):base+720*min;
  const page=await readCentralResolution({repo:reader,authorize:()=>true,calendars,seriesId,target,start:base,end,asOf});
- const expected=width===null?({D1:31,W1:4,MN1:1}[target]):720/width;
+ const expected=width===null?({D1:31,W1:4,MN1:1}[target]):Math.floor(720/width);
  assert.equal(page.bars.length,expected,target);
+ if(target==='H8'||target==='W1')assert.equal(page.incompleteBuckets,1,target+' incomplete excluded');
  assert.equal(page.bars[0].open,100,target);
  const n=width===null?({D1:1,W1:7,MN1:31}[target]):width;
  assert.equal(page.bars[0].close,101+n,target);assert.equal(page.bars[0].volume,n*2,target);
