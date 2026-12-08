@@ -57,7 +57,7 @@ try{
  async function selected(t){await f.locator('#chart[data-navigation-time="'+t/1000+'"]').waitFor({state:'attached',timeout:15000});const x=Number(await area.getAttribute('data-navigation-x')),box=await area.boundingBox();assert.ok(Number.isFinite(x)&&x>=0&&x<=box.width,'selected point outside chart '+x);await f.locator('#ohlc[data-time="'+t/1000+'"]').waitFor({state:'attached',timeout:10000});}
  const target=first-60*60000;await navigate('go',target);await selected(target);assert.ok(Number(await hist.getAttribute('data-first'))<=target);assert.ok(await page.evaluate(()=>window.archiveRequests.length>=1));
  await navigate('oldest');await selected(Number(await hist.getAttribute('data-first')));
- await navigate('latest');const latest=Number(await f.locator('#history-status').getAttribute('data-last'));const latestOpen=Math.floor(latest/60000)*60000;await selected(latestOpen);
+ await navigate('latest');await area.locator('xpath=self::*[@data-navigation-requested]').waitFor({state:'attached'});const latestOpen=Number(await area.getAttribute('data-navigation-requested'))*1000;assert.ok(latestOpen>first&&latestOpen%60000===0);await selected(latestOpen);
  await navigate('go',Date.UTC(2000,0,1));await date.locator('#date-error').filter({hasText:'outside available history'}).waitFor();await date.locator('.dialog-close').click();
  await navigate('range',first,first+600000);await f.locator('#range-bar[data-range-status="available"]').waitFor({state:'attached'});
  assert.deepEqual(await page.evaluate(()=>window.fixtureRows),drawings);await f.locator('#indicators-open').click();assert.equal(await f.locator('.indicator-row').count(),1);await f.locator('#indicator-dialog .dialog-close').click();
