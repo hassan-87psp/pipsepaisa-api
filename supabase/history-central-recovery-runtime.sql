@@ -40,6 +40,9 @@ CREATE FUNCTION psp_history_v2.claim_central_recovery(p_now timestamptz,p_token 
 DECLARE g psp_history_v2.gaps%ROWTYPE; s psp_history_v2.series%ROWTYPE; n integer;
 BEGIN
  IF p_now IS NULL OR p_token IS NULL OR abs(extract(epoch from(clock_timestamp()-p_now)))>60 OR p_series IS NULL OR cardinality(p_series) NOT BETWEEN 1 AND 500 THEN RAISE EXCEPTION 'Invalid recovery claim';END IF;
+ -- Shared transaction admission precedes the SELECT snapshot in both queues.
+ IF current_setting('transaction_isolation')<>'read committed' THEN RAISE EXCEPTION 'Central claims require read committed';END IF;
+ IF NOT pg_try_advisory_xact_lock(1936745577,7011) THEN RETURN NULL;END IF;
  SELECT c.* INTO g FROM psp_history_v2.gaps c JOIN psp_history_v2.series a ON a.id=c.series_id
  WHERE c.series_id=ANY(p_series) AND a.rights_state='approved' AND a.origin='native' AND a.source_timezone='UTC' AND a.calendar_id<>'unknown'
  AND c.classification IN ('confirmed','provider-outage') AND c.attempts<5 AND c.next_attempt<=p_now

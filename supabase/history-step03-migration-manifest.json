@@ -50,13 +50,13 @@
     },
     {
       "path": "supabase/history-central-backfill-queue.sql",
-      "gitBlobSha1": "e05917687de6d2730038a6522947a1a99d810303",
+      "gitBlobSha1": "614fc9206131420e6fd16da395b75f722fd0421f",
       "dependsOn": [
         0,
         1,
         2
       ],
-      "sha256": "500dc05869b0d5e46b9eaf281db3b2cfa1e518d8aaf2d4200fe5ea0fb17c20db"
+      "sha256": "40cbbc7b991f0e6d74794e8041c302c2673d69ca56ea95a6f4aa8e645cf98b66"
     },
     {
       "path": "supabase/history-central-symbol-enrollment.sql",
@@ -68,13 +68,13 @@
     },
     {
       "path": "supabase/history-central-recovery-runtime.sql",
-      "gitBlobSha1": "15bf34878fdd1e4c251c057782dfd59cb10e5f90",
+      "gitBlobSha1": "92d96fa9979611249d086cb866d725be87ea7537",
       "dependsOn": [
         1,
         2,
         5
       ],
-      "sha256": "0b0b18fa899ea5713ae38393c630d05455b09ee49aff00550ffaa7ce16d37df1"
+      "sha256": "c0494642669dae3225f6c987d557c45a4b45e3d9b4d00cf1997cf2ed494a98f2"
     }
   ]
 }
