@@ -23,6 +23,7 @@ for f in "${files[@]}"; do apply "$f"; done
 psql -X -v ON_ERROR_STOP=1 -c "SELECT fixture.assert((SELECT count(*) FROM psp_history_v2.candles)=0,'migration fabricated candles');"
 psql -X -v ON_ERROR_STOP=1 -f tests/history-integrated-verify.sql
 psql -X -v ON_ERROR_STOP=1 -f tests/history-import-state.sql
+psql -X -v ON_ERROR_STOP=1 -f scripts/history-step03-ops-readonly.sql
 # Confirm actual collector entrypoints still execute and queue fixture-only requests.
 psql -X -v ON_ERROR_STOP=1 -c "SELECT psp_gold_archive.collect_tick(),psp_market_archive.collect_tick(); SELECT fixture.assert((SELECT count(*) FROM net.fixture_requests)=2,'collector continuity failed');"
 # A failing additive transaction cannot leave an object or deployment ledger record.

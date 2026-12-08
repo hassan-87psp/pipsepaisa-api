@@ -6,6 +6,7 @@ on:
       - 'supabase/history-central-*.sql'
       - 'supabase/history-step03-migration-manifest.json'
       - 'scripts/history-step03-preflight.mjs'
+      - 'scripts/history-step03-ops-readonly.sql'
       - 'tests/history-integrated-*'
       - 'tests/history-import-state.sql'
       - '.github/workflows/history-integrated-rehearsal.yml'
