@@ -9,7 +9,7 @@ Status: partial; no production DDL, backup, restore, scheduler activation, or da
 - Current baseline a9d3692cf26720a5969005d66ed30c615335b208 (PR 81).
 
 ## Preflight implementation
-Seven existing migration files pinned by Git blob identity; offline verifier additionally computes SHA-256 from exact bytes and checks transaction boundaries. Run node --test tests/history-step03-preflight.test.mjs and node scripts/history-step03-preflight.mjs. These checks do not apply DDL, connect to production or prove rehearsal. No new database architecture.
+Eight existing migration files are pinned by Git blob identity and SHA-256, including central recovery runtime. The verifier handles LF and CRLF checkouts and checks transaction boundaries and file coverage. Run node --test tests/history-step03-preflight.test.mjs and node scripts/history-step03-preflight.mjs --verify. These offline checks do not apply DDL or connect to production. The later complete-sequence synthetic fixture rehearsal is recorded separately in `history-step03-activation.md`. No new database architecture.
 
 ## Recovery and capacity
 Supabase Pro documents daily backups with seven-day access and physical backups by default on this PostgreSQL version. A completed actual backup has not been independently retrieved. Supabase connector has no backup listing/download operation; browser read requires originating browser context; current environment lacks Supabase CLI, pg_dump, pg_restore, psql and Docker. Existing branch list is empty; creating a development branch would not copy production data and could incur charges. No extra services purchased.

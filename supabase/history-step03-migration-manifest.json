@@ -7,14 +7,16 @@
     {
       "path": "supabase/history-phase01-shadow-schema.sql",
       "gitBlobSha1": "6578ac800f3a4f2d3858fc6dab58305e89cbd48e",
-      "dependsOn": []
+      "dependsOn": [],
+      "sha256": "ac5e28590efd9fbeb24946869a9aa07ae395f2f836bb75e0e872eb5dd2957fb8"
     },
     {
       "path": "supabase/history-phase01-gap-queue.sql",
       "gitBlobSha1": "1e300dbbfe4921f11001beb7c6e90f4e544ab610",
       "dependsOn": [
         0
-      ]
+      ],
+      "sha256": "e8649419431ac454d21d666f86f23a354ad8cd6c588cd370b1e6c8fbe1f2e6a1"
     },
     {
       "path": "supabase/history-phase01-import-state.sql",
@@ -22,7 +24,8 @@
       "dependsOn": [
         0,
         1
-      ]
+      ],
+      "sha256": "c2b5f714dac5a6793d853850d79e190ca3bd0f0668a762a43305e0abfc19d6a7"
     },
     {
       "path": "supabase/history-phase01-coverage-service.sql",
@@ -31,7 +34,8 @@
         0,
         1,
         2
-      ]
+      ],
+      "sha256": "64479254a3bc0ff9e5037df3cb68a34bb148f46bcb507497b544c962e02cf5c6"
     },
     {
       "path": "supabase/history-phase01-collector-retry.sql",
@@ -41,7 +45,8 @@
         1,
         2,
         3
-      ]
+      ],
+      "sha256": "e1bbfb6c2568af765ef15999ea89bf70c4fccfd118a8b46fb308dd4cb96b823b"
     },
     {
       "path": "supabase/history-central-backfill-queue.sql",
@@ -50,23 +55,25 @@
         0,
         1,
         2
-      ]
+      ],
+      "sha256": "06ad3c6d36d8d5f6578a1a19bb405541460a32b929291eb3dd2ee997fa8f4e9f"
     },
     {
       "path": "supabase/history-central-symbol-enrollment.sql",
       "gitBlobSha1": "be79075b56aca749067e1a464765d791b034db7d",
       "dependsOn": [
         5
-      ]
+      ],
+      "sha256": "fd6fb68cc13b472428dff6f874892d64943191092f7083645e5f6ae0fa727ac2"
     },
     {
       "path": "supabase/history-central-recovery-runtime.sql",
       "gitBlobSha1": "3eb1570d89eb6178d2f6c89ecafd26b2186e808f",
       "dependsOn": [
-        0,
         1,
         2
-      ]
+      ],
+      "sha256": "8bbc9413a61da5305ddf0d2ca3f5c60951f9115b3d00d4c78cd2e4a7ad12bc14"
     }
   ]
 }
