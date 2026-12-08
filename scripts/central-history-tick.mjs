@@ -39,6 +39,9 @@ export async function runScheduledHistoryTick({enabled,config,connect,signal,reg
    const r=await query('SELECT psp_history_v2.reserve_provider_request($1::text,$2::integer) AS result',[provider,minInterval]);
    if(r?.rows?.length!==1||!Number.isInteger(r.rows[0].result))throw Error('Missing provider admission receipt');
    return r.rows[0].result;
+  },defer:async(provider,delay)=>{
+   const r=await query('SELECT psp_history_v2.defer_provider_request($1::text,$2::bigint) AS result',[provider,delay]);
+   if(r?.rows?.length!==1||r.rows[0].result!==true)throw Error('Missing provider cooldown receipt');
   }});
   const repo=createPostgresHistoryImportRepository({query});
   const baseQueue=createCentralBackfillQueue({query});

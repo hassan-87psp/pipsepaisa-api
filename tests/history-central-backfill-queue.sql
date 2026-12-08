@@ -65,3 +65,13 @@ BEGIN
 END;
 $provider_test$;
 SELECT 'PERSISTENT_PROVIDER_ADMISSION_PASS';
+
+DO $cooldown_test$
+BEGIN
+ IF NOT psp_history_v2.defer_provider_request('fixture-a',120000) THEN RAISE EXCEPTION 'Cooldown not recorded'; END IF;
+ PERFORM psp_history_v2.defer_provider_request('fixture-a',1000);
+ IF (SELECT cooldown_until<clock_timestamp()+interval '110 seconds' FROM psp_history_v2.provider_request_gate WHERE provider_id='fixture-a') OR psp_history_v2.reserve_provider_request('fixture-a',1000)<>60000 THEN RAISE EXCEPTION 'Cooldown shortened or bypassed'; END IF;
+ IF has_function_privilege('anon','psp_history_v2.defer_provider_request(text,bigint)','EXECUTE') THEN RAISE EXCEPTION 'Cooldown exposed'; END IF;
+END;
+$cooldown_test$;
+SELECT 'PERSISTENT_PROVIDER_COOLDOWN_PASS';
