@@ -10,7 +10,7 @@ const hash = (algorithm, data) => createHash(algorithm).update(data).digest('hex
 
 export function verifyManifest(m = manifest, read = path => readFileSync(resolve(root, path))) {
   if (m.productionActivation !== 'blocked' || m.rowLimit !== 6300000 || m.databaseByteLimit !== 2000000000 ||
-      !Array.isArray(m.migrations) || m.migrations.length !== 7) throw Error('Activation gate or manifest invalid');
+      !Array.isArray(m.migrations) || m.migrations.length !== 8) throw Error('Activation gate or manifest invalid');
   const seen = new Set();
   return m.migrations.map((entry, index) => {
     if (!/^supabase\/history-[a-z0-9-]+\.sql$/.test(entry.path) || seen.has(entry.path) ||
