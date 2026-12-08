@@ -45,3 +45,11 @@ test('recent instrument prefetch reuses common budget and preserves active instr
  await h.advance(31000);assert.equal(h.requests.at(-1).symbol,'XAUUSD');assert.equal(h.requests.at(-1).resolution,'1');assert.equal(h.paints.length,painted);assert.equal(h.displays.at(-1).symbol,'EURUSD');
  await h.controller.open('XAUUSD','1');assert.equal(h.displays.findLast(d=>d.mode!=='refresh').mode,'memory');
  }finally{await h.controller.dispose();}});
+
+test('reselecting the same series keeps the exact active subscription and pending request; explicit retry restarts',async()=>{const h=harness();try{
+ h.hold('1');const initial=h.controller.open('XAUUSD','1');await h.flush();const request=h.pending[0],sub=h.subscriptions.at(-1);assert.ok(request&&sub);const calls=h.requests.length,subs=h.subscriptions.length;
+ await h.controller.open('XAUUSD','1');assert.equal(h.requests.length,calls);assert.equal(h.subscriptions.length,subs);assert.equal(request.q.signal.aborted,false);
+ request.resolve([h.row('XAUUSD','1')]);await initial;await h.flush();assert.equal(h.displays.at(-1).symbol,'XAUUSD');const painted=h.paints.length;
+ await h.controller.open('XAUUSD','1');assert.equal(h.paints.length,painted);assert.equal(h.requests.length,calls);assert.equal(h.subscriptions.length,subs);
+ h.hold(null);await h.controller.open('XAUUSD','1',{force:true});assert.ok(request.q.signal.aborted);assert.ok(h.requests.length>calls);assert.equal(h.displays.at(-1).symbol,'XAUUSD');
+ }finally{await h.controller.dispose();}});
