@@ -54,6 +54,7 @@ BEGIN
  AND b.cursor_at<b.target_end AND b.next_attempt<=p_now AND b.attempts<8
  AND (b.status IN ('pending','retry') OR (b.status='leased' AND b.lease_until<=p_now))
  AND NOT EXISTS(SELECT 1 FROM psp_history_v2.backfill_jobs o WHERE o.series_id=b.series_id AND o.id<>b.id AND o.status='leased' AND o.lease_until>p_now)
+ AND NOT EXISTS(SELECT 1 FROM psp_history_v2.gaps g WHERE g.series_id=b.series_id AND g.status='leased' AND g.lease_until>p_now)
  ORDER BY CASE a.instrument WHEN 'XAUUSD' THEN 0 WHEN 'XAGUSD' THEN 1 WHEN 'EURUSD' THEN 2 WHEN 'GBPUSD' THEN 3 WHEN 'USDJPY' THEN 4 WHEN 'USDCHF' THEN 5 WHEN 'AUDUSD' THEN 6 WHEN 'USDCAD' THEN 7 WHEN 'NZDUSD' THEN 8 ELSE 9 END,
   CASE a.timeframe WHEN 'M1' THEN 0 WHEN 'M5' THEN 1 WHEN 'M15' THEN 2 WHEN 'M30' THEN 3 WHEN 'H1' THEN 4 WHEN 'H4' THEN 5 WHEN 'D1' THEN 6 ELSE 7 END,
   b.start_at DESC,b.id LIMIT 1 FOR UPDATE OF b,a SKIP LOCKED;

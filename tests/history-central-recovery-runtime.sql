@@ -4,6 +4,7 @@ CREATE ROLE authenticated NOLOGIN;
 \ir history-shadow-schema.sql
 \ir ../supabase/history-phase01-gap-queue.sql
 \ir ../supabase/history-phase01-import-state.sql
+\ir ../supabase/history-central-backfill-queue.sql
 \ir ../supabase/history-central-recovery-runtime.sql
 INSERT INTO psp_history_v2.gaps(series_id,gap_start,gap_end,expected_opens,classification,calendar_evidence)
 VALUES(1,'2024-01-01 UTC','2024-01-01 00:02 UTC',ARRAY['2024-01-01 UTC','2024-01-01 00:01 UTC']::timestamptz[],'confirmed','fixture');

@@ -6,6 +6,8 @@ on:
       - 'lib/history-recovery-worker.mjs'
       - 'scripts/central-history-*.mjs'
       - 'supabase/history-central-recovery-runtime.sql'
+      - 'supabase/history-central-backfill-queue.sql'
+      - 'tests/history-step07-recovery-postgres.mjs'
       - 'tests/history-central-recovery-runtime.sql'
       - '.github/workflows/history-central-recovery.yml'
 permissions:
