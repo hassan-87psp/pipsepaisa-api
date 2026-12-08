@@ -1,0 +1,22 @@
+name: History Step 03 offline preflight
+on:
+  pull_request:
+    paths:
+      - 'supabase/history-*.sql'
+      - 'supabase/history-step03-migration-manifest.json'
+      - 'scripts/history-step03-preflight.mjs'
+      - 'tests/history-step03-preflight.test.mjs'
+      - '.github/workflows/history-step03-preflight.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  offline:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - run: node --test tests/history-step03-preflight.test.mjs
+      - run: node scripts/history-step03-preflight.mjs
