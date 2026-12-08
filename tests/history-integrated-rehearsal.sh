@@ -3,7 +3,10 @@ set -euo pipefail
 [[ "${PGHOST:-}" == "127.0.0.1" && "${PGDATABASE:-}" == "history_fixture" && "${PGUSER:-}" == "postgres" ]] || exit 1
 [[ -n "${PG_CONTAINER:-}" && "$(docker inspect --format '{{.Config.Image}}' "$PG_CONTAINER")" == 'postgres:17.6' ]] || exit 1
 psql -X -v ON_ERROR_STOP=1 -f tests/history-integrated-bootstrap.sql
-files=(history-phase01-shadow-schema history-phase01-gap-queue history-phase01-import-state history-phase01-coverage-service history-phase01-collector-retry)
+node scripts/verify-history-step03-manifest.mjs --verify
+mapfile -t paths < <(node scripts/verify-history-step03-manifest.mjs --files)
+files=()
+for path in "${paths[@]}"; do name="${path#supabase/}"; files+=("${name%.sql}"); done
 work=$(mktemp -d); trap 'rm -rf "$work"' EXIT
 apply() {
   local name="$1" file="supabase/$1.sql" sha previous
@@ -17,6 +20,7 @@ apply() {
 }
 for f in "${files[@]}"; do apply "$f"; done
 for f in "${files[@]}"; do apply "$f"; done
+psql -X -v ON_ERROR_STOP=1 -c "SELECT fixture.assert((SELECT count(*) FROM psp_history_v2.candles)=0,'migration fabricated candles');"
 psql -X -v ON_ERROR_STOP=1 -f tests/history-integrated-verify.sql
 psql -X -v ON_ERROR_STOP=1 -f tests/history-import-state.sql
 # Confirm actual collector entrypoints still execute and queue fixture-only requests.
