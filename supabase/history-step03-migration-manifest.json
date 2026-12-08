@@ -1,0 +1,63 @@
+{
+  "baseline": "a9d3692cf26720a5969005d66ed30c615335b208",
+  "productionActivation": "blocked",
+  "rowLimit": 6300000,
+  "databaseByteLimit": 2000000000,
+  "migrations": [
+    {
+      "path": "supabase/history-phase01-shadow-schema.sql",
+      "gitBlobSha1": "6578ac800f3a4f2d3858fc6dab58305e89cbd48e",
+      "dependsOn": []
+    },
+    {
+      "path": "supabase/history-phase01-gap-queue.sql",
+      "gitBlobSha1": "1e300dbbfe4921f11001beb7c6e90f4e544ab610",
+      "dependsOn": [
+        0
+      ]
+    },
+    {
+      "path": "supabase/history-phase01-import-state.sql",
+      "gitBlobSha1": "3854776e18165d995c5f31f22bcf0550b92ab377",
+      "dependsOn": [
+        0,
+        1
+      ]
+    },
+    {
+      "path": "supabase/history-phase01-coverage-service.sql",
+      "gitBlobSha1": "98876830acaa7fb2b3dd6c97470cd0581d7e63c5",
+      "dependsOn": [
+        0,
+        1,
+        2
+      ]
+    },
+    {
+      "path": "supabase/history-phase01-collector-retry.sql",
+      "gitBlobSha1": "c404437b453d7c30c1810839f6b186d1a4548914",
+      "dependsOn": [
+        0,
+        1,
+        2,
+        3
+      ]
+    },
+    {
+      "path": "supabase/history-central-backfill-queue.sql",
+      "gitBlobSha1": "5d7f00e4b6ef1e73bcd54ec2b9684192bc0d5b80",
+      "dependsOn": [
+        0,
+        1,
+        2
+      ]
+    },
+    {
+      "path": "supabase/history-central-symbol-enrollment.sql",
+      "gitBlobSha1": "be79075b56aca749067e1a464765d791b034db7d",
+      "dependsOn": [
+        5
+      ]
+    }
+  ]
+}
