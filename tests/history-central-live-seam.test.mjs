@@ -10,3 +10,11 @@ test('matching overlap returns only older bars, without duplicate anchor',async(
 test('different source, price or missing overlap remain separate',async()=>{for(const liveBars of [[{...bar(2),provider:'other'}],[{...bar(2),close:102.5}],[bar(3)]]){const r=await readHistoricalLivePage(options({liveBars}));assert.equal(r.compatible,false);assert.deepEqual(r.historicalBars,[]);}});
 test('unclosed, partial, mixed or invalid live anchor fails closed',async()=>{for(const liveBars of [[{...bar(2),closed:false}],[{...bar(2),partial:true}],[bar(2),{...bar(3),upstreamSource:'different'}],[{...bar(2),high:0}]])await assert.rejects(readHistoricalLivePage(options({liveBars})));});
 test('archive rights gate is inherited and no synthetic gap is created',async()=>{await assert.rejects(readHistoricalLivePage(options({authorize:async()=>false})),/denied/);const r=await readHistoricalLivePage(options({repo:{series:async()=>series,readRange:async()=>[row(0),row(2)]}}));assert.equal(r.compatible,true);assert.equal(r.historicalBars.length,1);assert.equal(r.continuityGuaranteed,false);});
+
+test('identity, volume and closed overlap regressions fail closed',async()=>{
+ for(const patch of [{upstreamSource:'not-reported'},{upstreamSource:'unknown'},{sourceTimezone:'America/New_York'}])await assert.rejects(readHistoricalLivePage(options({liveBars:[{...bar(2),...patch}]})));
+ for(const patch of [{priceBasis:'ask'},{calendarId:'other-calendar'},{instrument:'EURUSD'},{sourceSymbol:'OTHER'},{volumeType:'actual'},{volume:3},{open:102.5},{high:105},{low:100},{close:102.5}]){const r=await readHistoricalLivePage(options({liveBars:[{...bar(2),...patch}]}));assert.equal(r.compatible,false);assert.deepEqual(r.historicalBars,[]);}
+ await assert.rejects(readHistoricalLivePage(options({liveBars:[bar(2),bar(2)]})));
+ const match=await readHistoricalLivePage(options({liveBars:[bar(2),{...bar(3),closed:false,completion:'active'}]}));
+ assert.equal(match.compatible,true);assert.deepEqual(match.historicalBars.map(x=>x.revision),['fixture','fixture']);assert.equal(match.continuityGuaranteed,false);
+});
