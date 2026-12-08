@@ -2,7 +2,7 @@
 import {createCentralBackfillQueue} from '../lib/history-central-queue-postgres.mjs';
 import {createPostgresHistoryImportRepository} from '../lib/history-import-postgres-repository.mjs';
 import {runCentralHistoryWorkerPool,createProviderRequestGate} from '../lib/history-central-worker.mjs';
-import {createCentralRecoveryRepository} from '../lib/history-central-recovery-postgres.mjs';
+import {createCentralRecoveryRepository,scanCentralHistoryPage} from '../lib/history-central-recovery-postgres.mjs';
 import {runRecoveryOnce} from '../lib/history-recovery-worker.mjs';
 import {HISTORICAL_PROVIDER_REGISTRY,assertApprovedHistoricalSource} from '../lib/history-provider-registry.mjs';
 import {randomUUID} from 'node:crypto';
@@ -21,6 +21,13 @@ export async function runScheduledHistoryTick({enabled,config,connect,signal,reg
   if(!Number.isSafeInteger(a?.seriesId)||a.seriesId<1||approvals.has(a.seriesId)||!text(a.rightsEvidence,512)||!text(a.availabilityEvidence,1000)||Object.keys(identity).some(k=>!text(a[k],240)))throw Error('Invalid explicit series approval');
   const source=assertApprovedHistoricalSource(registry,a);
   approvals.set(a.seriesId,Object.freeze({...a,maxBarsPerRequest:source.collectionLimits.maxBarsPerRequest,requestsPerMinute:source.collectionLimits.requestsPerMinute}));
+ }
+ const scanWidths={M1:60000,M2:120000,M3:180000,M5:300000,M10:600000,M15:900000,M30:1800000,M45:2700000,H1:3600000,H2:7200000,H3:10800000,H4:14400000,H6:21600000,H8:28800000,H12:43200000,D1:86400000};
+ const scans=config.gapScans??[];
+ if(!Array.isArray(scans)||scans.length>3||new Set(scans.map(s=>s?.seriesId)).size!==scans.length)throw Error('Invalid gap scan budget');
+ for(const s of scans){
+  const a=approvals.get(s?.seriesId),r=a&&assertApprovedHistoricalSource(registry,a);
+  if(!r||!Number.isSafeInteger(s.from)||!Number.isSafeInteger(s.to)||s.from<Date.parse(r.observedEarliestDate)||!Object.hasOwn(scanWidths,a.timeframe)||s.to>Date.parse(r.observedLatestDate)+scanWidths[a.timeframe]||s.to<=s.from||s.to>Date.now()||!Number.isInteger(s.maxSlots)||s.maxSlots<1||s.maxSlots>Math.min(1000,a.maxBarsPerRequest))throw Error('Gap scan outside approved observed source range');
  }
  const conn=await connect({signal});
  try{
@@ -44,6 +51,13 @@ export async function runScheduledHistoryTick({enabled,config,connect,signal,reg
    if(r?.rows?.length!==1||r.rows[0].result!==true)throw Error('Missing provider cooldown receipt');
   }});
   const repo=createPostgresHistoryImportRepository({query});
+  const scanCounts={};
+  for(const s of scans){
+   if(signal?.aborted)break;
+   const a=approvals.get(s.seriesId);
+   const receipt=await scanCentralHistoryPage({query,repo,approval:a,calendar:conn.calendars[a.calendarId],from:s.from,to:s.to,maxSlots:s.maxSlots,signal});
+   scanCounts[receipt.state]=(scanCounts[receipt.state]??0)+1;
+  }
   const baseQueue=createCentralBackfillQueue({query});
   // Database query is never invoked from a client; production roles remain private.
   const queue={claim:async args=>{
@@ -75,6 +89,6 @@ export async function runScheduledHistoryTick({enabled,config,connect,signal,reg
     if(['idle','commit-unknown'].includes(result.state))break;
    }
   }
-  return {state:signal?.aborted?'cancelled':'finished',processed:outcomes.length,counts,...(maxRecoveryPages?{recoveryCounts}:{})};
+  return {state:signal?.aborted?'cancelled':'finished',processed:outcomes.length,counts,...(scans.length?{scanCounts}:{}),...(maxRecoveryPages?{recoveryCounts}:{})};
  }finally{if(typeof conn?.close==='function')await conn.close();}
 }

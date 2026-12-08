@@ -61,3 +61,8 @@ test('429 and 503 persist Retry-After before returning error; failed reservation
  const down=createProviderRequestGate({fixture:{readRange:async()=>{throw Object.assign(Error('down'),{status:503,retryAfter:'90'});}}},{fixture:1000},opts);
  await assert.rejects(down.fixture.readRange({}),/down/);assert.equal(next,now+90000);
 });
+
+test('typed recovery rate-limit responses also persist provider cooldown',async()=>{
+ let deferred;const providers=createProviderRequestGate({fixture:{readRange:async()=>({outcome:'rate-limit',retryAfter:'120'})}},{fixture:1000},{defer:async(id,delay)=>{deferred=[id,delay];}});
+ assert.equal((await providers.fixture.readRange({})).outcome,'rate-limit');assert.deepEqual(deferred,['fixture',120000]);
+});
