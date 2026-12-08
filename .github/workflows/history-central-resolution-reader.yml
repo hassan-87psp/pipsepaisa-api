@@ -94,7 +94,7 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
           repository: hassan-87psp/PipSePaisa
-          ref: 1bb640825d2b488f6fc1dc8800a7b7c99e9b5791
+          ref: d898cbcb9a6f82b223fcc4da56e1402e1fbd54a1
           path: frontend
           persist-credentials: false
       - run: npm install --no-save --ignore-scripts --no-audit --no-fund pg@8.13.3 playwright@1.51.1 lightweight-charts@5.0.8
