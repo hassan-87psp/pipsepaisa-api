@@ -50,13 +50,13 @@
     },
     {
       "path": "supabase/history-central-backfill-queue.sql",
-      "gitBlobSha1": "5d7f00e4b6ef1e73bcd54ec2b9684192bc0d5b80",
+      "gitBlobSha1": "174a816591d721f579012524ccf3dbd5bc524920",
       "dependsOn": [
         0,
         1,
         2
       ],
-      "sha256": "06ad3c6d36d8d5f6578a1a19bb405541460a32b929291eb3dd2ee997fa8f4e9f"
+      "sha256": "013a9760fdcebc57e1720d41219ed8604e56f05282b6b43fd167ff304d45241c"
     },
     {
       "path": "supabase/history-central-symbol-enrollment.sql",

@@ -22,5 +22,6 @@ WHERE state='staging' AND created_at<clock_timestamp()-interval '30 minutes';
 SELECT count(*) AS staging_rows FROM psp_history_v2.import_stage;
 SELECT status,enabled,count(*) AS jobs FROM psp_history_v2.backfill_jobs GROUP BY status,enabled ORDER BY status,enabled;
 SELECT status,count(*) AS gaps FROM psp_history_v2.gaps GROUP BY status ORDER BY status;
+SELECT provider_id,last_started_at,min_interval_ms FROM psp_history_v2.provider_request_gate ORDER BY provider_id;
 SELECT datname,deadlocks,temp_files,temp_bytes FROM pg_stat_database WHERE datname=current_database();
 COMMIT;
