@@ -78,7 +78,7 @@ if(process.env.PSP_INTEGRATED_BROWSER==='1'){
   sources.push(s);regs.push({...registry[0],instrument,sourceSymbol:s.sourceSymbol,nativeTimeframe:frame,observedRows:n,observedLatestDate:iso(base+(n-1)*width)});
  }
  const actual=createCentralChartHistory({repo:createCentralResolutionRepository({query:sqlQuery}),approvals:sources,registry:regs,calendars:{[a.calendarId]:cal},clock:Date.now,derivedSourceRows:60000});
- const api=access.createHandler({authorize:async h=>h==='Bearer fixture.owner.token',centralHistory:actual});
+ const api=access.createHandler({authorize:async h=>h==='Bearer fixture.owner.token',centralHistory:actual,history:async()=>({status:503,body:{error:'Legacy fixture intentionally unavailable'}})});
  const invoke=async(query,token='Bearer fixture.owner.token')=>{const r={code:0,body:null,setHeader(){},status(n){this.code=n;return this;},json(b){this.body=b;return this;},end(){return this;}};await api({method:'POST',headers:{origin:'https://www.pipsepaisa.com',authorization:token},body:{mode:'central-history',query}},r);return r;};
  const derived={};for(const target of ['M1','M2','M3','M5','M10','M15','M30','M45','H1','H2','H3','H4','H6','H8','H12','D1','W1','MN1']){
   timings.length=0;const t=performance.now(),query={...q,target,limit:50};const r=await invoke(query);assert.equal(r.code,200,target);assert.ok(r.body.bars.length>0,target);assert.ok(r.body.bars.every(b=>b.closed&&b.instrument==='XAUUSD'&&b.resolution===target&&b.endTime<=query.end),target);
@@ -93,8 +93,8 @@ if(process.env.PSP_INTEGRATED_BROWSER==='1'){
  const server=createServer(async(req,res)=>{
   if(req.method!=='POST'||req.url!=='/api/private-chart'){res.writeHead(404).end();return;}
   let body='';for await(const chunk of req){body+=chunk;if(body.length>4096){res.writeHead(413).end();return;}}
-  const response={setHeader:(k,v)=>res.setHeader(k,v),status(n){res.statusCode=n;return this;},json(v){res.setHeader('Content-Type','application/json');res.end(JSON.stringify(v));return this;},end(){res.end();return this;}};
-  await api({method:req.method,headers:req.headers,body},response);
+  req.body=body;res.status=function(n){this.statusCode=n;return this;};res.json=function(v){this.setHeader('Content-Type','application/json');this.end(JSON.stringify(v));return this;};
+  await api(req,res);
  });
  await new Promise(r=>server.listen(0,'127.0.0.1',r));const endpoint='http://127.0.0.1:'+server.address().port+'/api/private-chart';
  const call=async(query)=>{const t=performance.now();const response=await fetch(endpoint,{method:'POST',headers:{Origin:'https://www.pipsepaisa.com',Authorization:'Bearer fixture.owner.token','Content-Type':'application/json'},body:JSON.stringify({mode:'central-history',query})});const payload=await response.text();assert.equal(response.status,200,payload);return {ms:performance.now()-t,bytes:Buffer.byteLength(payload),body:JSON.parse(payload)};};
