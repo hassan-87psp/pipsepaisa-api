@@ -4,8 +4,8 @@ on:
     paths:
       - 'supabase/history-phase01-*.sql'
       - 'supabase/history-central-*.sql'
-      - 'supabase/history-step03-manifest.json'
-      - 'scripts/verify-history-step03-manifest.mjs'
+      - 'supabase/history-step03-migration-manifest.json'
+      - 'scripts/history-step03-preflight.mjs'
       - 'tests/history-integrated-*'
       - 'tests/history-import-state.sql'
       - '.github/workflows/history-integrated-rehearsal.yml'

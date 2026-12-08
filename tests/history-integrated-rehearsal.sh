@@ -3,8 +3,8 @@ set -euo pipefail
 [[ "${PGHOST:-}" == "127.0.0.1" && "${PGDATABASE:-}" == "history_fixture" && "${PGUSER:-}" == "postgres" ]] || exit 1
 [[ -n "${PG_CONTAINER:-}" && "$(docker inspect --format '{{.Config.Image}}' "$PG_CONTAINER")" == 'postgres:17.6' ]] || exit 1
 psql -X -v ON_ERROR_STOP=1 -f tests/history-integrated-bootstrap.sql
-node scripts/verify-history-step03-manifest.mjs --verify
-mapfile -t paths < <(node scripts/verify-history-step03-manifest.mjs --files)
+node scripts/history-step03-preflight.mjs --verify
+mapfile -t paths < <(node scripts/history-step03-preflight.mjs --files)
 files=()
 for path in "${paths[@]}"; do name="${path#supabase/}"; files+=("${name%.sql}"); done
 work=$(mktemp -d); trap 'rm -rf "$work"' EXIT
