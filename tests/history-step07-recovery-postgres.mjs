@@ -17,7 +17,7 @@ const query=async(sql,params)=>{const value=psql(sql,params);if(sql.includes(' A
 const base=Date.UTC(2024,0,1),min=60000,iso=t=>new Date(t).toISOString(),seriesId=Number(psql("INSERT INTO psp_history_v2.series(collection_provider,upstream_source,instrument,source_symbol,timeframe,price_basis,source_timezone,volume_type,calendar_id,origin,rights_state,rights_evidence_ref) VALUES('step07-fixture','fixture-source','XAUUSD','GOLD','M1','bid','UTC','tick','fixture-calendar','native','approved','fixture-only') RETURNING id").split('\n')[0]);
 const a={seriesId,provider:'step07-fixture',upstreamSource:'fixture-source',instrument:'XAUUSD',sourceSymbol:'GOLD',timeframe:'M1',priceBasis:'bid',volumeType:'tick',sourceTimezone:'UTC',calendarId:'fixture-calendar',rightsEvidence:'fixture-only',availabilityEvidence:'fixture-availability'};
 const registry=[{providerId:a.provider,instrument:a.instrument,sourceSymbol:a.sourceSymbol,nativeTimeframe:a.timeframe,claimedEarliestDate:null,observedEarliestDate:iso(base),observedLatestDate:iso(base+9*min),observedRows:10,upstreamSource:a.upstreamSource,priceBasis:a.priceBasis,volumeType:a.volumeType,sourceTimezone:a.sourceTimezone,calendarId:a.calendarId,rightsStatus:'approved',rightsEvidenceRef:a.rightsEvidence,availabilityEvidenceRef:a.availabilityEvidence,verifiedAt:'2026-12-08',activationStatus:'enabled',collectionLimits:{maxBarsPerRequest:1000,requestsPerMinute:60,bulkDownload:'no',authentication:'none',updateFrequency:'fixture'}}];
-const row=t=>({symbol:'GOLD',timeframe:'M1',openTime:iso(t),open:100,high:103,low:99,close:102,volume:2});
+const row=t=>({symbol:'GOLD',timeframe:'M1',openTime:iso(t).replace('.000Z','Z'),open:100,high:103,low:99,close:102,volume:2});
 const writer=createPostgresHistoryImportRepository({query}),reader=createCentralResolutionRepository({query});
 const receipt=await importHistoricalDataset({owner:'fixture-owner',manifest:{...a,inputTimezone:'UTC',revision:'fixture'},repo:writer,authorize:()=>true,filename:'fixture.json',input:Buffer.from(JSON.stringify([5,7,9].map(i=>row(base+i*min))))});
 assert.equal(receipt.inserted_rows,3);
@@ -31,13 +31,15 @@ const received=[];const provider={readPage:async()=>{throw Error('Unexpected bac
 const config={owner:'fixture-owner',restoreEvidence:'fixture-only',approvedSeries:[a],maxPages:1,maxRecoveryPages:1,gapScans:[{seriesId,from:base,to:base+10*min,maxSlots:5}]};
 let closes=0;
 const run=()=>runScheduledHistoryTick({enabled:true,config,registry,connect:async()=>({query,providers:{[a.provider]:provider},calendars:{[a.calendarId]:calendar},close:async()=>{closes++;}})});
-const first=await run();assert.equal(first.scanCounts.scanned,1);assert.equal(first.recoveryCounts.committed,1);assert.deepEqual(received[0],[base+6*min,base+8*min]);
+const first=await run();assert.equal(first.scanCounts.scanned,1);assert.equal(first.recoveryCounts.partial,1);assert.deepEqual(received[0],[base+6*min,base+8*min]);
 assert.equal(psql("SELECT status||':'||covered_count FROM psp_history_v2.gaps WHERE series_id=$1::bigint",[seriesId]),'retry:4');
 psql("UPDATE psp_history_v2.gaps SET next_attempt=clock_timestamp() WHERE series_id=$1::bigint AND status='retry'",[seriesId]);
 const second=await run();assert.equal(second.scanCounts.scanned,1);assert.equal(second.recoveryCounts.committed,1);assert.deepEqual(received[1],[base+8*min]);
 assert.equal(psql("SELECT count(*) FROM psp_history_v2.gaps WHERE series_id=$1::bigint AND status='recovered' AND covered_count=5",[seriesId]),'1');
 assert.equal(psql("SELECT count(*) FROM psp_history_v2.gaps WHERE series_id=$1::bigint AND classification='scheduled-closure' AND cardinality(expected_opens)=0",[seriesId]),'1');
 const third=await run();assert.equal(third.scanCounts.complete,1);assert.equal(third.recoveryCounts.idle,1);assert.equal(received.length,2);assert.equal(closes,3);
+const report=await getCentralHistoryCoverage({seriesIds:[seriesId],query:async(sql,params)=>({rows:psql('SELECT row_to_json(report) FROM ('+sql+') report',params).split('\n').filter(Boolean).map(JSON.parse)})});
+assert.equal(report.series[0].completed_recovery_jobs,'1');assert.equal(report.series[0].verified_closure_windows,'1');assert.equal(report.series[0].outstanding_missing_expected_candles,'0');
 const derived=await readCentralResolution(options);assert.equal(derived.bars.length,1);assert.equal(derived.bars[0].volume,10);assert.equal(derived.bars[0].close,102);
 assert.equal(psql('SELECT count(*) FROM psp_history_v2.candles WHERE series_id=$1::bigint',[seriesId]),'5');
 // Independent psql processes race for different queues on the same approved series.
@@ -49,6 +51,10 @@ const [b,g]=await Promise.all([cmd('SELECT psp_history_v2.claim_backfill(clock_t
 assert.equal(Number(!!b)+Number(!!g),1,'backfill and recovery must not overlap');
 assert.equal(await cmd('SELECT psp_history_v2.claim_backfill(clock_timestamp(),gen_random_uuid())'),'');
 assert.equal(await cmd('SELECT psp_history_v2.claim_central_recovery(clock_timestamp(),gen_random_uuid(),ARRAY['+seriesId+']::bigint[])'),'');
+// Independent processes cannot both reserve the same provider slot.
+psql("UPDATE psp_history_v2.provider_request_gate SET last_started_at=clock_timestamp()-interval '2 minutes' WHERE provider_id='step07-fixture'");
+const reservations=await Promise.all([cmd("SELECT psp_history_v2.reserve_provider_request('step07-fixture',60000)"),cmd("SELECT psp_history_v2.reserve_provider_request('step07-fixture',60000)")]);
+assert.equal(reservations.filter(v=>v==='0').length,1);assert.ok(reservations.some(v=>Number(v)>0));
 // Persisted provider cooldown is visible in independent connections.
 assert.equal(await cmd("SELECT psp_history_v2.defer_provider_request('step07-fixture',120000)"),'t');
 assert.equal(await cmd("SELECT psp_history_v2.reserve_provider_request('step07-fixture',1000)"),'60000');
