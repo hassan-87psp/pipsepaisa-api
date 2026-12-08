@@ -7,6 +7,7 @@ on:
       - 'lib/history-central-chart-service.mjs'
       - 'lib/private-chart-access.cjs'
       - 'tests/history-central-resolution-postgres.mjs'
+      - 'tests/history-million-page-postgres.mjs'
       - 'supabase/history-*.sql'
       - 'supabase/history-step03-migration-manifest.json'
       - 'tests/history-central-resolution-reader.test.mjs'
@@ -60,3 +61,38 @@ jobs:
           psql -X -v ON_ERROR_STOP=1 -f tests/history-integrated-bootstrap.sql
           while IFS= read -r migration; do psql -X -v ON_ERROR_STOP=1 -f "$migration"; done < <(node scripts/history-step03-preflight.mjs --files)
           node tests/history-central-resolution-postgres.mjs
+  million-postgres:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    services:
+      postgres:
+        image: postgres:17.6
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: fixture-only-local
+          POSTGRES_DB: history_fixture
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d history_fixture"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 12
+    env:
+      PGHOST: 127.0.0.1
+      PGPORT: 5432
+      PGUSER: postgres
+      PGPASSWORD: fixture-only-local
+      PGDATABASE: history_fixture
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '22'
+      - run: |
+          node scripts/history-step03-preflight.mjs --verify
+          psql -X -v ON_ERROR_STOP=1 -f tests/history-integrated-bootstrap.sql
+          while IFS= read -r migration; do psql -X -v ON_ERROR_STOP=1 -f "$migration"; done < <(node scripts/history-step03-preflight.mjs --files)
+          node tests/history-million-page-postgres.mjs
