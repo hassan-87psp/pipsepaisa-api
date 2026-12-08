@@ -2,9 +2,9 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { verifyManifest, projectCapacity } from '../scripts/history-step03-preflight.mjs';
 
-test('all seven pinned SQL migrations match reviewed source and outer transaction', () => {
+test('all eight pinned SQL migrations match reviewed source and outer transaction', () => {
   const migrations = verifyManifest();
-  assert.equal(migrations.length, 7);
+  assert.equal(migrations.length, 8);
   assert.ok(migrations.every(m => /^[a-f0-9]{64}$/.test(m.sha256)));
 });
 test('changed migration fails closed', () => {
