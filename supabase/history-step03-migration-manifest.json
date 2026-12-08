@@ -39,14 +39,14 @@
     },
     {
       "path": "supabase/history-phase01-collector-retry.sql",
-      "gitBlobSha1": "c404437b453d7c30c1810839f6b186d1a4548914",
+      "gitBlobSha1": "6be467508c3a655f892745896e9540e374642e60",
       "dependsOn": [
         0,
         1,
         2,
         3
       ],
-      "sha256": "c761b2e5ddd0bb3435a415e8a5dc2b6d8d9aef1689597399081fa1994e8e72cc"
+      "sha256": "e1bbfb6c2568af765ef15999ea89bf70c4fccfd118a8b46fb308dd4cb96b823b"
     },
     {
       "path": "supabase/history-central-backfill-queue.sql",

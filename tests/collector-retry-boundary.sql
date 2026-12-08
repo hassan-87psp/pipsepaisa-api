@@ -27,6 +27,8 @@ ALTER TABLE net._http_response ADD COLUMN headers jsonb;
 CREATE ROLE anon;
 CREATE ROLE authenticated;
 \ir ../supabase/history-phase01-collector-retry.sql
+SELECT fixture.assert(psp_collector_control.total_rows()=0,'missing central schema compatibility');
+\ir ../supabase/history-phase01-shadow-schema.sql
 -- Explicit time and byte-boundary arithmetic, no large synthetic storage allocation.
 SELECT fixture.assert(psp_collector_control.has_room(1999999999) AND NOT psp_collector_control.has_room(2000000000) AND NOT psp_collector_control.has_room(2000000001),'byte cap boundary incorrect');
 SELECT fixture.assert(psp_collector_control.retry_delay(1,'transport',NULL,now(),0)=interval '5 minutes','first delay');
@@ -99,3 +101,25 @@ END$$;
 ROLLBACK;
 SELECT fixture.assert((SELECT count(*) FROM psp_gold_archive.candles)=1 AND (SELECT count(*) FROM psp_market_archive.candles)=1,'fixture rollback lost legacy');
 SELECT 'COLLECTOR_RETRY_BYTE_BOUNDARY_PASS';
+
+-- Central and legacy candles share the same admission count. Real rows first.
+BEGIN;
+INSERT INTO psp_history_v2.series(collection_provider,upstream_source,instrument,source_symbol,timeframe,price_basis,source_timezone,volume_type,calendar_id,origin,rights_state,rights_evidence_ref)
+VALUES('fixture','fixture','XAUUSD','XAUUSD','M1','bid','UTC','none','fixture','native','approved','SYNTHETIC ONLY');
+INSERT INTO psp_history_v2.candles(series_id,open_time,end_time,open_price,high_price,low_price,close_price,is_closed,is_incomplete,source_revision)
+SELECT id,'2024-01-01 UTC','2024-01-01 00:01 UTC',100,102,99,101,true,false,'fixture' FROM psp_history_v2.series;
+SELECT fixture.assert(psp_collector_control.total_rows()=3,'central archive omitted from shared count');
+-- Simulate the row cap, not six million inserted rows. Confirm all three legacy entrypoints refuse.
+ALTER FUNCTION psp_collector_control.total_rows() RENAME TO original_total_rows;
+CREATE FUNCTION psp_collector_control.total_rows() RETURNS bigint LANGUAGE sql VOLATILE AS $fixture_cap$SELECT 6300000::bigint$fixture_cap$;
+DO $$DECLARE requests bigint;BEGIN
+ UPDATE psp_gold_archive.collection_state SET requested_at=NULL,pending_id=NULL;
+ UPDATE psp_market_archive.series SET requested_at=NULL,pending_id=NULL;
+ SELECT count(*) INTO requests FROM net.fixture_requests;
+ PERFORM fixture.assert((psp_gold_archive.collect_tick()->>'storage_cap')::boolean,'gold combined row cap bypass');
+ PERFORM fixture.assert((psp_market_archive.collect_tick()->>'storage_cap')::boolean,'market combined row cap bypass');
+ PERFORM fixture.assert(psp_market_archive.ingest_response(0,'EURUSD','1m')->>'status'='storage-cap','market ingest combined row cap bypass');
+ PERFORM fixture.assert((SELECT count(*) FROM net.fixture_requests)=requests,'request above shared cap');
+END$$;
+ROLLBACK;
+SELECT 'SHARED_ARCHIVE_ROW_ADMISSION_PASS';

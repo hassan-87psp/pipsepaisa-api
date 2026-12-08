@@ -3,6 +3,17 @@ BEGIN;
 CREATE SCHEMA psp_collector_control;
 REVOKE ALL ON SCHEMA psp_collector_control FROM PUBLIC,anon,authenticated;
 CREATE FUNCTION psp_collector_control.has_room(p_bytes bigint) RETURNS boolean LANGUAGE sql IMMUTABLE STRICT SECURITY INVOKER SET search_path=pg_catalog AS $$SELECT p_bytes>=0 AND p_bytes<2000000000$$;
+CREATE FUNCTION psp_collector_control.total_rows() RETURNS bigint LANGUAGE plpgsql VOLATILE SECURITY INVOKER SET search_path=pg_catalog AS $total_rows$
+DECLARE total bigint; central bigint;
+BEGIN
+ SELECT (SELECT count(*) FROM psp_gold_archive.candles)+(SELECT count(*) FROM psp_market_archive.candles) INTO total;
+ IF to_regclass('psp_history_v2.candles') IS NOT NULL THEN
+  EXECUTE 'SELECT count(*) FROM psp_history_v2.candles' INTO central;
+  total:=total+central;
+ END IF;
+ RETURN total;
+END;
+$total_rows$;
 CREATE FUNCTION psp_collector_control.retry_delay(p_failures integer,p_category text,p_retry_after text,p_now timestamptz,p_jitter integer) RETURNS interval
 LANGUAGE plpgsql IMMUTABLE SECURITY INVOKER SET search_path=pg_catalog AS $$
 DECLARE seconds numeric; retry_seconds numeric:=0;
@@ -46,7 +57,7 @@ AS $function$
 declare s record; r record; p jsonb; b jsonb; t timestamptz; o numeric; h numeric; l numeric; c numeric; v bigint; src text; n integer; added integer; total bigint; queued integer:=0; processed integer:=0;
 begin
  if not pg_try_advisory_xact_lock(77120261207::bigint) then return jsonb_build_object('status','busy');end if;
- select (select count(*) from psp_gold_archive.candles)+(select count(*) from psp_market_archive.candles) into total;
+ select psp_collector_control.total_rows() into total;
  for s in select st.*,case interval_key when '1m' then 60 when '5m' then 300 when '15m' then 900 when '30m' then 1800 when '1h' then 3600 when '4h' then 14400 else 86400 end as width from psp_gold_archive.collection_state st order by interval_key loop
   if s.pending_id is not null then
    select status_code,timed_out,error_msg,content into r from net._http_response where id=s.pending_id order by created desc limit 1;
@@ -96,7 +107,7 @@ begin
  if res->>'status'='pending' and s.requested_at>now()-interval '10 minutes' then continue;end if;
  update psp_market_archive.series set pending_id=null,last_result_at=now(),last_status=case when res->>'status'='pending' then 'response-timeout' else res->>'status' end,inserted_last=coalesce((res->>'inserted')::integer,0) where symbol=s.symbol and interval_key=s.interval_key;processed:=processed+1;
  end loop;
- select (select count(*) from psp_market_archive.candles)+(select count(*) from psp_gold_archive.candles) into total;
+ select psp_collector_control.total_rows() into total;
  if total<6300000 and psp_collector_control.has_room(pg_database_size(current_database())) then
  for s in select * from psp_market_archive.series where enabled and pending_id is null and next_eligible_at<=now() and (requested_at is null or requested_at<=now()-case interval_key when '1m' then interval '5 minutes' when '5m' then interval '5 minutes' when '15m' then interval '15 minutes' when '30m' then interval '30 minutes' when '1h' then interval '1 hour' when '4h' then interval '4 hours' else interval '1 day' end) order by requested_at nulls first,symbol,interval_key limit 8 loop
  update psp_market_archive.series set pending_id=net.http_get(url:='https://biquote.io/api/'||s.symbol||'/ohlc',params:=jsonb_build_object('interval',s.interval_key,'limit','1000'),timeout_milliseconds:=10000),requested_at=now() where symbol=s.symbol and interval_key=s.interval_key;queued:=queued+1;
@@ -115,7 +126,7 @@ begin
  if not pg_catalog.pg_try_advisory_xact_lock(77120261207::bigint) then return jsonb_build_object('status','busy','inserted',0);end if;
  if not exists(select 1 from psp_market_archive.series where symbol=p_symbol and interval_key=p_interval and enabled) then return jsonb_build_object('status','disabled','inserted',0);end if;
  w:=case p_interval when '1m' then 60 when '5m' then 300 when '15m' then 900 when '30m' then 1800 when '1h' then 3600 when '4h' then 14400 when '1d' then 86400 end;
- select greatest(0,6300000-(select count(*) from psp_market_archive.candles)-(select count(*) from psp_gold_archive.candles)) into room;
+ select greatest(0,6300000-psp_collector_control.total_rows()) into room;
  if room=0 or NOT psp_collector_control.has_room(pg_database_size(current_database())) then return jsonb_build_object('status','storage-cap','inserted',0);end if;
  select status_code,timed_out,content into r from net._http_response where id=p_id order by created desc limit 1;
  if not found then return jsonb_build_object('status','pending','inserted',0);end if;
