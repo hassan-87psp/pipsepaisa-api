@@ -33,3 +33,13 @@ test('provider gate serializes requests, respects spacing and rejects cancellati
  assert.equal(peak,1);assert.equal(calls,3);assert.deepEqual(waits,[250,250]);
  await assert.rejects(providers.fixture.readPage({signal:AbortSignal.abort()}),/cancelled/);assert.equal(calls,3);
 });
+
+test('independent gates share durable reservation; invalid receipt prevents provider call',async()=>{
+ let now=1000,next=0,calls=0;const reserve=async(id,ms)=>{assert.equal(id,'fixture');if(now<next)return next-now;next=now+ms;return 0;};
+ const options={clock:()=>now,wait:async(ms)=>{now+=ms;},reserve};
+ const p={fixture:{readPage:async()=>++calls,readRange:async()=>++calls}};
+ const a=createProviderRequestGate(p,{fixture:1000},options),b=createProviderRequestGate(p,{fixture:1000},options);
+ await a.fixture.readPage({});await b.fixture.readRange({});assert.equal(now,2000);assert.equal(calls,2);
+ const denied=createProviderRequestGate(p,{fixture:1000},{...options,reserve:async()=>null});
+ await assert.rejects(denied.fixture.readPage({}),/receipt/);assert.equal(calls,2);
+});

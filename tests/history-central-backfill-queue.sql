@@ -52,3 +52,16 @@ DO $$BEGIN
  IF NOT EXISTS(SELECT 1 FROM psp_history_v2.backfill_jobs WHERE revision='expired' AND status='blocked' AND last_code='final-lease-expired' AND cursor_at=start_at AND lease_token IS NULL) THEN RAISE EXCEPTION 'Expired final attempt not retired';END IF;
 END$$;
 SELECT 'CENTRAL_BACKFILL_QUEUE_ACCEPTANCE_PASS';
+
+DO $provider_test$
+DECLARE first_delay integer; second_delay integer; refused boolean:=false;
+BEGIN
+ first_delay:=psp_history_v2.reserve_provider_request('fixture-a',60000);
+ second_delay:=psp_history_v2.reserve_provider_request('fixture-a',1000);
+ IF first_delay<>0 OR second_delay NOT BETWEEN 1 AND 60000 THEN RAISE EXCEPTION 'Shared provider interval bypassed'; END IF;
+ IF psp_history_v2.reserve_provider_request('fixture-b',1000)<>0 THEN RAISE EXCEPTION 'Independent provider blocked'; END IF;
+ BEGIN PERFORM psp_history_v2.reserve_provider_request('unapproved',1000); EXCEPTION WHEN raise_exception THEN refused:=true; END;
+ IF NOT refused OR has_function_privilege('anon','psp_history_v2.reserve_provider_request(text,integer)','EXECUTE') OR has_table_privilege('authenticated','psp_history_v2.provider_request_gate','SELECT') THEN RAISE EXCEPTION 'Provider gate exposed or unapproved'; END IF;
+END;
+$provider_test$;
+SELECT 'PERSISTENT_PROVIDER_ADMISSION_PASS';

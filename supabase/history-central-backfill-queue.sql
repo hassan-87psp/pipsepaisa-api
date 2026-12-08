@@ -101,6 +101,35 @@ BEGIN
  END IF;
  RETURN p_state;
 END $$;
+-- Persistent provider admission shared by every central scheduler instance.
+-- No provider call is authorized by this table alone; the runtime registry and
+-- series rights checks remain mandatory. No public grants.
+CREATE TABLE psp_history_v2.provider_request_gate (
+ provider_id text PRIMARY KEY CHECK(provider_id ~ '^[a-z][a-z0-9-]{0,79}$'),
+ last_started_at timestamptz NOT NULL,
+ min_interval_ms integer NOT NULL CHECK(min_interval_ms BETWEEN 1000 AND 60000)
+);
+ALTER TABLE psp_history_v2.provider_request_gate ENABLE ROW LEVEL SECURITY;
+CREATE FUNCTION psp_history_v2.reserve_provider_request(p_provider text,p_interval integer) RETURNS integer
+LANGUAGE plpgsql SECURITY INVOKER SET search_path=pg_catalog,psp_history_v2 AS $provider_gate$
+DECLARE stamp timestamptz; reserved timestamptz; delay_ms integer;
+BEGIN
+ IF p_provider IS NULL OR p_provider !~ '^[a-z][a-z0-9-]{0,79}$' OR p_interval IS NULL OR p_interval NOT BETWEEN 1000 AND 60000 THEN RAISE EXCEPTION 'Invalid provider admission'; END IF;
+ IF NOT EXISTS(SELECT 1 FROM psp_history_v2.series WHERE collection_provider=p_provider AND rights_state='approved') THEN RAISE EXCEPTION 'Provider not approved'; END IF;
+ stamp:=clock_timestamp();
+ INSERT INTO psp_history_v2.provider_request_gate AS gate(provider_id,last_started_at,min_interval_ms)
+ VALUES(p_provider,stamp,p_interval)
+ ON CONFLICT(provider_id) DO UPDATE SET last_started_at=clock_timestamp(),min_interval_ms=greatest(gate.min_interval_ms,excluded.min_interval_ms)
+ WHERE gate.last_started_at+greatest(gate.min_interval_ms,excluded.min_interval_ms)*interval '1 millisecond'<=clock_timestamp()
+ RETURNING last_started_at INTO reserved;
+ IF FOUND THEN RETURN 0; END IF;
+ SELECT greatest(1,ceil(extract(epoch FROM(last_started_at+greatest(min_interval_ms,p_interval)*interval '1 millisecond'-clock_timestamp()))*1000)::integer) INTO STRICT delay_ms
+ FROM psp_history_v2.provider_request_gate WHERE provider_id=p_provider;
+ RETURN delay_ms;
+END;
+$provider_gate$;
+REVOKE ALL ON psp_history_v2.provider_request_gate FROM PUBLIC,anon,authenticated;
+REVOKE ALL ON FUNCTION psp_history_v2.reserve_provider_request(text,integer) FROM PUBLIC,anon,authenticated;
 ALTER TABLE psp_history_v2.backfill_jobs ENABLE ROW LEVEL SECURITY;
 REVOKE ALL ON ALL TABLES IN SCHEMA psp_history_v2 FROM PUBLIC;
 REVOKE ALL ON ALL SEQUENCES IN SCHEMA psp_history_v2 FROM PUBLIC;

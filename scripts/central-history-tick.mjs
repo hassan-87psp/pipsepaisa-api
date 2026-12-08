@@ -34,8 +34,12 @@ export async function runScheduledHistoryTick({enabled,config,connect,signal,reg
    selected[a.provider]=conn.providers[a.provider];
    intervals[a.provider]=Math.max(intervals[a.provider]??0,providerMinIntervalMs,Math.ceil(60000/a.requestsPerMinute));
   }
-  const gatedProviders=createProviderRequestGate(selected,intervals);
   const query=(sql,params)=>conn.query(sql,params);
+  const gatedProviders=createProviderRequestGate(selected,intervals,{reserve:async(provider,minInterval)=>{
+   const r=await query('SELECT psp_history_v2.reserve_provider_request($1::text,$2::integer) AS result',[provider,minInterval]);
+   if(r?.rows?.length!==1||!Number.isInteger(r.rows[0].result))throw Error('Missing provider admission receipt');
+   return r.rows[0].result;
+  }});
   const repo=createPostgresHistoryImportRepository({query});
   const baseQueue=createCentralBackfillQueue({query});
   // Database query is never invoked from a client; production roles remain private.
