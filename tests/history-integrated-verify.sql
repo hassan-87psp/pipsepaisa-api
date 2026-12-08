@@ -2,7 +2,7 @@
 DO $$BEGIN IF current_database() NOT IN ('history_fixture','history_restore_fixture') THEN RAISE EXCEPTION 'Fixture only';END IF;END$$;
 SELECT fixture.assert((SELECT count(*) FROM psp_gold_archive.candles)=1 AND (SELECT count(*) FROM psp_market_archive.candles)=1,'legacy records not preserved');
 SELECT fixture.assert((SELECT close_price FROM psp_gold_archive.candles)=102 AND (SELECT close_price FROM psp_market_archive.candles)=102,'legacy prices changed');
-SELECT fixture.assert((SELECT count(*) FROM psp_history_deploy.applied)=5,'migration ledger incomplete');
+SELECT fixture.assert((SELECT count(*) FROM psp_history_deploy.applied)=8,'migration ledger incomplete');
 SELECT fixture.assert(NOT EXISTS(SELECT 1 FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace WHERE n.nspname IN ('psp_history_v2','psp_history_admin','psp_history_deploy') AND c.relkind='r' AND (NOT c.relrowsecurity OR has_table_privilege('anon',c.oid,'SELECT') OR has_table_privilege('authenticated',c.oid,'SELECT'))),'private tables exposed');
 SELECT fixture.assert(NOT has_function_privilege('anon','public.psp_history_coverage_v1()','EXECUTE'),'anon coverage callable');
 SELECT set_config('fixture.import_counts',(SELECT jsonb_build_object('state','registry-present','staging',count(*) FILTER(WHERE state='staging'),'committed',count(*) FILTER(WHERE state='committed'),'cancelled',count(*) FILTER(WHERE state='cancelled'))::text FROM psp_history_v2.import_jobs),false);
