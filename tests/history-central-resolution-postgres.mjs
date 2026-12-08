@@ -49,13 +49,31 @@ const older=await service({query:{...q,cursor:p.body.previousCursor}});assert.eq
 const newer=await service({query:{...q,direction:'forward',cursor:older.body.nextCursor}});assert.deepEqual(newer.body.bars,p.body.bars);
 assert.equal((await service({query:{...q,cursor:{...p.body.previousCursor,target:'M5'}}})).status,400);
 const derived=await service({query:{...q,target:'M5'}});assert.equal(derived.body.origin,'aggregated');assert.equal(derived.body.bars.length,100);
+// Small source caps deliberately cross partial target buckets in real SQL.
+const bounded=createCentralChartHistory({repo:reader,approvals,calendars,registry,clock:()=>asOf,derivedSourceRows:12});
+const mq={...q,target:'M5',limit:100};
+const m=await bounded({query:mq});assert.equal(m.body.bars.length,2);assert.equal(m.body.previousCursor.time,base+710*min);assert.equal(pageQueries.at(-1).params[3],13);
+const m2=await bounded({query:{...mq,cursor:m.body.previousCursor}});assert.equal(m2.body.bars.at(-1).endTime,m.body.bars[0].openTime);
+const wq={...q,target:'W1',end:Date.UTC(2024,1,1),limit:1};
+const wp=await bounded({query:wq});assert.equal(wp.body.bars.length,1);assert.equal(wp.body.bars[0].openTime,Date.UTC(2024,0,22));
+const wp2=await bounded({query:{...wq,cursor:wp.body.previousCursor}});assert.equal(wp2.body.bars[0].endTime,wp.body.bars[0].openTime);
+const a=approvals[1],extra=Array.from({length:60},(_,i)=>({symbol:'GOLD',timeframe:'D1',openTime:new Date(Date.UTC(2024,1,1)+i*day).toISOString().replace('.000Z','Z'),open:200+i,high:203+i,low:199+i,close:202+i,volume:2}));
+await importHistoricalDataset({owner:'fixture-owner',manifest:{...a,inputTimezone:'UTC',revision:'fixture-only'},repo:writer,authorize:()=>true,clock:()=>asOf,filename:'extra.json',input:Buffer.from(JSON.stringify(extra))});
+const monthly=createCentralChartHistory({repo:reader,approvals,calendars,registry,clock:()=>asOf,derivedSourceRows:35});
+const monthQ={...q,target:'MN1',end:Date.UTC(2024,3,1),limit:1};
+const march=await monthly({query:monthQ});assert.equal(march.body.bars[0].openTime,Date.UTC(2024,2,1));
+const feb=await monthly({query:{...monthQ,cursor:march.body.previousCursor}});assert.equal(feb.body.bars[0].openTime,Date.UTC(2024,1,1));assert.equal(feb.body.bars[0].sourceCount,29);
+const jan=await monthly({query:{...monthQ,cursor:feb.body.previousCursor}});assert.equal(jan.body.bars[0].openTime,base);
+const febForward=await monthly({query:{...monthQ,direction:'forward',cursor:jan.body.nextCursor}});assert.equal(febForward.body.bars[0].openTime,Date.UTC(2024,1,1));
 const unavailable=await service({query:{...q,symbol:'UNKNOWN'}});assert.equal(unavailable.body.bars.length,0);
 const h=access.createHandler({authorize:async v=>v==='Bearer fixture.owner.token',centralHistory:service});
 const response=()=>({code:0,body:null,setHeader(){},status(c){this.code=c;return this;},json(v){this.body=v;return this;},end(){return this;}});
 for(const [token,expected] of [['',401],['Bearer fixture.other.token',403],['Bearer fixture.owner.token',200]]){
  const r=response();await h({method:'POST',headers:{origin:'https://www.pipsepaisa.com',authorization:token},body:{mode:'central-history',query:q}},r);assert.equal(r.code,expected);if(expected!==200)assert.equal(r.body.bars,undefined);
 }
+const cap=response();await access.createHandler({authorize:async()=>true,workspace:()=>'<html>',centralHistory:service})({method:'POST',headers:{origin:'https://www.pipsepaisa.com',authorization:'Bearer fixture.owner.token'},body:{mode:'workspace',nonce:'fixture-nonce-1234567890'}},cap);assert.equal(cap.body.centralHistoryAvailable,true);
+const noCap=response();await access.createHandler({authorize:async()=>true,workspace:()=>'<html>'})({method:'POST',headers:{origin:'https://www.pipsepaisa.com',authorization:'Bearer fixture.owner.token'},body:{mode:'workspace',nonce:'fixture-nonce-1234567890'}},noCap);assert.equal(noCap.body.centralHistoryAvailable,undefined);
 const disabled=response();await access.createHandler({authorize:async()=>true})({method:'POST',headers:{origin:'https://www.pipsepaisa.com',authorization:'Bearer fixture.owner.token'},body:{mode:'central-history',query:q}},disabled);assert.equal(disabled.code,503);
 psql("UPDATE psp_history_v2.series SET rights_state='revoked' WHERE id=$1::bigint",[approvals[0].seriesId]);
 assert.equal((await service({query:q})).status,403);
-console.log('CENTRAL_ACTUAL_POSTGRES_CHART_PASS',JSON.stringify({fixtureRows:751,resolutions:18,authenticated:true,pagination:true,revocation:true,productionDisabled:true}));
+console.log('CENTRAL_ACTUAL_POSTGRES_CHART_PASS',JSON.stringify({fixtureRows:811,derivedPaging:true,leapMonth:true,resolutions:18,authenticated:true,pagination:true,revocation:true,productionDisabled:true}));
