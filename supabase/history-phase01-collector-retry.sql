@@ -3,9 +3,17 @@ BEGIN;
 CREATE SCHEMA psp_collector_control;
 REVOKE ALL ON SCHEMA psp_collector_control FROM PUBLIC,anon,authenticated;
 CREATE FUNCTION psp_collector_control.has_room(p_bytes bigint) RETURNS boolean LANGUAGE sql IMMUTABLE STRICT SECURITY INVOKER SET search_path=pg_catalog AS $$SELECT p_bytes>=0 AND p_bytes<2000000000$$;
-CREATE FUNCTION psp_collector_control.total_rows() RETURNS bigint LANGUAGE sql VOLATILE SECURITY INVOKER SET search_path=pg_catalog AS $
- SELECT (SELECT count(*) FROM psp_gold_archive.candles)+(SELECT count(*) FROM psp_market_archive.candles)+(SELECT count(*) FROM psp_history_v2.candles)
-$;
+CREATE FUNCTION psp_collector_control.total_rows() RETURNS bigint LANGUAGE plpgsql VOLATILE SECURITY INVOKER SET search_path=pg_catalog AS $total_rows$
+DECLARE total bigint; central bigint;
+BEGIN
+ SELECT (SELECT count(*) FROM psp_gold_archive.candles)+(SELECT count(*) FROM psp_market_archive.candles) INTO total;
+ IF to_regclass('psp_history_v2.candles') IS NOT NULL THEN
+  EXECUTE 'SELECT count(*) FROM psp_history_v2.candles' INTO central;
+  total:=total+central;
+ END IF;
+ RETURN total;
+END;
+$total_rows$;
 CREATE FUNCTION psp_collector_control.retry_delay(p_failures integer,p_category text,p_retry_after text,p_now timestamptz,p_jitter integer) RETURNS interval
 LANGUAGE plpgsql IMMUTABLE SECURITY INVOKER SET search_path=pg_catalog AS $$
 DECLARE seconds numeric; retry_seconds numeric:=0;

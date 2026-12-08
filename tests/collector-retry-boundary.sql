@@ -26,8 +26,9 @@ INSERT INTO psp_market_archive.series(symbol,interval_key,enabled) VALUES('EURUS
 ALTER TABLE net._http_response ADD COLUMN headers jsonb;
 CREATE ROLE anon;
 CREATE ROLE authenticated;
-\ir ../supabase/history-phase01-shadow-schema.sql
 \ir ../supabase/history-phase01-collector-retry.sql
+SELECT fixture.assert(psp_collector_control.total_rows()=0,'missing central schema compatibility');
+\ir ../supabase/history-phase01-shadow-schema.sql
 -- Explicit time and byte-boundary arithmetic, no large synthetic storage allocation.
 SELECT fixture.assert(psp_collector_control.has_room(1999999999) AND NOT psp_collector_control.has_room(2000000000) AND NOT psp_collector_control.has_room(2000000001),'byte cap boundary incorrect');
 SELECT fixture.assert(psp_collector_control.retry_delay(1,'transport',NULL,now(),0)=interval '5 minutes','first delay');
@@ -110,7 +111,7 @@ SELECT id,'2024-01-01 UTC','2024-01-01 00:01 UTC',100,102,99,101,true,false,'fix
 SELECT fixture.assert(psp_collector_control.total_rows()=3,'central archive omitted from shared count');
 -- Simulate the row cap, not six million inserted rows. Confirm all three legacy entrypoints refuse.
 ALTER FUNCTION psp_collector_control.total_rows() RENAME TO original_total_rows;
-CREATE FUNCTION psp_collector_control.total_rows() RETURNS bigint LANGUAGE sql VOLATILE AS $$SELECT 6300000::bigint$$;
+CREATE FUNCTION psp_collector_control.total_rows() RETURNS bigint LANGUAGE sql VOLATILE AS $fixture_cap$SELECT 6300000::bigint$fixture_cap$;
 DO $$DECLARE requests bigint;BEGIN
  UPDATE psp_gold_archive.collection_state SET requested_at=NULL,pending_id=NULL;
  UPDATE psp_market_archive.series SET requested_at=NULL,pending_id=NULL;

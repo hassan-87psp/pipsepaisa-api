@@ -35,7 +35,7 @@
     },
     {
       "path": "supabase/history-phase01-collector-retry.sql",
-      "gitBlobSha1": "1c6aac24da2dba634a62311595f3fe9f3a57fa8c",
+      "gitBlobSha1": "6be467508c3a655f892745896e9540e374642e60",
       "dependsOn": [
         0,
         1,
