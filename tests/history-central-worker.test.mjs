@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {runCentralHistoryWorker,runCentralHistoryWorkerPool,createProviderRequestGate} from '../lib/history-central-worker.mjs';
+import {runCentralHistoryWorker,runCentralHistoryWorkerPool,createProviderRequestGate,providerRetryDelay} from '../lib/history-central-worker.mjs';
 import {createCentralBackfillQueue} from '../lib/history-central-queue-postgres.mjs';
 const start=Date.UTC(2024,0,2),end=start+120000,now=end+60000,token='00000000-0000-4000-8000-000000000001';
 const m={seriesId:1,provider:'fixture',upstreamSource:'source',instrument:'XAUUSD',sourceSymbol:'GOLD',timeframe:'M1',priceBasis:'bid',volumeType:'none',calendarId:'calendar',inputTimezone:'UTC',revision:'v1'};
@@ -42,4 +42,22 @@ test('independent gates share durable reservation; invalid receipt prevents prov
  await a.fixture.readPage({});await b.fixture.readRange({});assert.equal(now,2000);assert.equal(calls,2);
  const denied=createProviderRequestGate(p,{fixture:1000},{...options,reserve:async()=>null});
  await assert.rejects(denied.fixture.readPage({}),/receipt/);assert.equal(calls,2);
+});
+
+test('429 and 503 persist Retry-After before returning error; failed reservations never call HTTP',async()=>{
+ let now=1000,next=0,calls=0;const reserve=async()=>now<next?Math.min(60000,next-now):0;
+ const defer=async(id,ms)=>{assert.equal(id,'fixture');next=Math.max(next,now+ms);};
+ const opts={clock:()=>now,wait:async(ms)=>{now+=ms;},reserve,defer};
+ const provider={fixture:{readPage:async()=>{calls++;throw Object.assign(Error('rate'),{status:429,retryAfter:'120'});},readRange:async()=>++calls}};
+ await assert.rejects(createProviderRequestGate(provider,{fixture:1000},opts).fixture.readPage({}),/rate/);
+ assert.equal(next,121000);
+ await createProviderRequestGate(provider,{fixture:1000},opts).fixture.readRange({});
+ assert.equal(now,121000);assert.equal(calls,2);
+ const unavailable=createProviderRequestGate(provider,{fixture:1000},{...opts,reserve:async()=>{throw Error('ambiguous');}});
+ await assert.rejects(unavailable.fixture.readRange({}),/ambiguous/);assert.equal(calls,2);
+ assert.equal(providerRetryDelay('120',now),120000);
+ assert.equal(providerRetryDelay(new Date(now+90000).toUTCString(),now),90000);
+ assert.equal(providerRetryDelay('invalid',now),30000);
+ const down=createProviderRequestGate({fixture:{readRange:async()=>{throw Object.assign(Error('down'),{status:503,retryAfter:'90'});}}},{fixture:1000},opts);
+ await assert.rejects(down.fixture.readRange({}),/down/);assert.equal(next,now+90000);
 });
