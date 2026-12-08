@@ -33,7 +33,7 @@ lock_held() {
   done
   return 1
 }
-psql -X -v ON_ERROR_STOP=1 -c "BEGIN; SELECT psp_history_v2.finish_import((SELECT min(id) FROM psp_history_v2.import_jobs WHERE state='committed')); SELECT pg_sleep(8); ROLLBACK;" > "$work/central-lock.log" &
+psql -X -v ON_ERROR_STOP=1 -c "BEGIN; SELECT psp_history_v2.finish_import((SELECT min(j.id) FROM psp_history_v2.import_jobs j JOIN psp_history_v2.series s ON s.id=j.series_id WHERE j.state='committed' AND s.rights_state='approved')); SELECT pg_sleep(8); ROLLBACK;" > "$work/central-lock.log" &
 holder=$!
 lock_held
 psql -X -v ON_ERROR_STOP=1 -c "SELECT fixture.assert(psp_gold_archive.collect_tick()->>'status'='busy' AND psp_market_archive.collect_tick()->>'status'='busy' AND psp_market_archive.ingest_response(0,'EURUSD','1m')->>'status'='busy','legacy collector bypassed central lock');"
@@ -45,7 +45,8 @@ psql -X -v ON_ERROR_STOP=1 <<'SQL'
 DO $lock_test$
 DECLARE blocked_finish boolean:=false; blocked_append boolean:=false; j bigint;
 BEGIN
- SELECT min(id) INTO j FROM psp_history_v2.import_jobs WHERE state='committed';
+ SELECT min(i.id) INTO j FROM psp_history_v2.import_jobs i JOIN psp_history_v2.series s ON s.id=i.series_id WHERE i.state='committed' AND s.rights_state='approved';
+ PERFORM fixture.assert(j IS NOT NULL,'approved import fixture unavailable');
  BEGIN PERFORM psp_history_v2.finish_import(j); EXCEPTION WHEN lock_not_available THEN blocked_finish:=true; END;
  BEGIN PERFORM psp_history_v2.append_import(j,0,'[]'::jsonb); EXCEPTION WHEN lock_not_available THEN blocked_append:=true; END;
  PERFORM fixture.assert(blocked_finish AND blocked_append,'central importer bypassed collector lock');
