@@ -9,7 +9,7 @@ import access from '../lib/private-chart-access.cjs';
 assert.equal(process.env.PGHOST,'127.0.0.1');assert.equal(process.env.PGDATABASE,'history_fixture');assert.equal(process.env.PGUSER,'postgres');
 function psql(sql,params=[]){const input=sql.replace(/\$(\d+)/g,(_,n)=>"convert_from(decode('"+Buffer.from(String(params[Number(n)-1]),'utf8').toString('base64')+"','base64'),'UTF8')")+';\n';const r=spawnSync('psql',['-X','-At','-v','ON_ERROR_STOP=1'],{input,encoding:'utf8',maxBuffer:32*1024*1024});if(r.status!==0)throw Error('Fixture SQL failed: '+r.stderr);return r.stdout.trim();}
 assert.equal(psql('SELECT current_database()'),'history_fixture');
-const query=async(sql,params)=>{const out=psql(sql,params);return {rows:out?out.split('\n').map(row=>({row:JSON.parse(row)})):[]};};
+const pageQueries=[];const query=async(sql,params)=>{if(sql.includes('ORDER BY c.open_time'))pageQueries.push({sql,params});const out=psql(sql,params);return {rows:out?out.split('\n').map(row=>({row:JSON.parse(row)})):[]};};
 const writer=createPostgresHistoryImportRepository({query}),reader=createCentralResolutionRepository({query});
 const base=Date.UTC(2024,0,1),min=60000,day=86400000,asOf=Date.UTC(2025,0,1);
 const approvals=[],registry=[];
@@ -44,7 +44,7 @@ for(const [target,width] of Object.entries(resolutions)){
 }
 assert.equal(Object.keys(preferredSources).length,18);
 const q={symbol:'XAUUSD',target:'M1',start:base,end:base+720*min,limit:100,direction:'backward'};
-let p=await service({query:q});assert.equal(p.body.bars.length,100);assert.equal(p.body.bars[0].openTime,base+620*min);
+let p=await service({query:q});assert.match(pageQueries.at(-1).sql,/ORDER BY c.open_time DESC LIMIT/);assert.equal(pageQueries.at(-1).params[3],101);assert.equal(p.body.bars.length,100);assert.equal(p.body.bars[0].openTime,base+620*min);
 const older=await service({query:{...q,cursor:p.body.previousCursor}});assert.equal(older.body.bars.at(-1).endTime,p.body.bars[0].openTime);
 const newer=await service({query:{...q,direction:'forward',cursor:older.body.nextCursor}});assert.deepEqual(newer.body.bars,p.body.bars);
 assert.equal((await service({query:{...q,cursor:{...p.body.previousCursor,target:'M5'}}})).status,400);
