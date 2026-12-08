@@ -1,0 +1,28 @@
+name: Historical catalogue inventory
+on:
+  pull_request:
+    paths:
+      - 'scripts/history-step05-catalogue.mjs'
+      - 'tests/history-step05-catalogue.test.mjs'
+      - '.github/workflows/history-step05-catalogue.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  inventory:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 4
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: node --test tests/history-step05-catalogue.test.mjs
+      - run: node scripts/history-step05-catalogue.mjs
+      - uses: actions/upload-artifact@v4
+        with:
+          name: historical-catalogue-inventory
+          path: history-catalogue-inventory.json
+          retention-days: 7
