@@ -40,6 +40,9 @@ CREATE FUNCTION psp_history_v2.claim_backfill(p_now timestamptz,p_token uuid) RE
 DECLARE j psp_history_v2.backfill_jobs%ROWTYPE; s psp_history_v2.series%ROWTYPE;
 BEGIN
  IF p_now IS NULL OR p_token IS NULL OR abs(extract(epoch from clock_timestamp()-p_now))>60 THEN RAISE EXCEPTION 'Invalid claim';END IF;
+ -- Shared transaction admission precedes the SELECT snapshot in both queues.
+ IF current_setting('transaction_isolation')<>'read committed' THEN RAISE EXCEPTION 'Central claims require read committed';END IF;
+ IF NOT pg_try_advisory_xact_lock(1936745577,7011) THEN RETURN NULL;END IF;
  -- Retire expired final attempts and terminal gaps rather than leaving them leased forever.
  UPDATE psp_history_v2.backfill_jobs SET status='blocked',phase='failed',lease_token=NULL,lease_until=NULL,last_code='final-lease-expired',updated_at=p_now WHERE status='leased' AND attempts>=8 AND lease_until<=p_now;
  UPDATE psp_history_v2.backfill_jobs b SET status='blocked',phase='failed',gap_id=NULL,last_code='gap-terminal',updated_at=p_now FROM psp_history_v2.gaps g WHERE b.status='gap' AND b.gap_id=g.id AND g.status='terminal';

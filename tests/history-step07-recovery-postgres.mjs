@@ -47,10 +47,16 @@ psql("INSERT INTO psp_history_v2.backfill_jobs(series_id,revision,start_at,curso
 psql("INSERT INTO psp_history_v2.gaps(series_id,gap_start,gap_end,expected_opens,classification,calendar_evidence) VALUES($1::bigint,'2024-01-02 UTC','2024-01-02 00:01 UTC',ARRAY['2024-01-02 UTC']::timestamptz[],'confirmed','fixture-session-v1')",[seriesId]);
 const exec=promisify(execFile);
 const cmd=sql=>exec('psql',[...args,'-c',sql]).then(r=>r.stdout.trim());
+// Holding the shared lock in this same transaction must not bypass it in
+// another connection. Repeat races with independent transactions, not promises
+// sharing one PostgreSQL session.
 const [b,g]=await Promise.all([cmd('SELECT psp_history_v2.claim_backfill(clock_timestamp(),gen_random_uuid())'),cmd('SELECT psp_history_v2.claim_central_recovery(clock_timestamp(),gen_random_uuid(),ARRAY['+seriesId+']::bigint[])')]);
 assert.equal(Number(!!b)+Number(!!g),1,'backfill and recovery must not overlap');
 assert.equal(await cmd('SELECT psp_history_v2.claim_backfill(clock_timestamp(),gen_random_uuid())'),'');
 assert.equal(await cmd('SELECT psp_history_v2.claim_central_recovery(clock_timestamp(),gen_random_uuid(),ARRAY['+seriesId+']::bigint[])'),'');
+assert.equal(psql("SELECT count(*) FROM (SELECT series_id FROM psp_history_v2.backfill_jobs WHERE status='leased' AND lease_until>clock_timestamp() UNION ALL SELECT series_id FROM psp_history_v2.gaps WHERE status='leased' AND lease_until>clock_timestamp()) l WHERE series_id=$1::bigint",[seriesId]),'1');
+// Exercise the repeatable-read rejection explicitly.
+const isolation=await exec('psql',[...args,'-c','BEGIN ISOLATION LEVEL REPEATABLE READ; SELECT psp_history_v2.claim_backfill(clock_timestamp(),gen_random_uuid())']).then(()=>false,e=>/require read committed/.test(e.stderr));assert.equal(isolation,true);
 // Independent processes cannot both reserve the same provider slot.
 psql("UPDATE psp_history_v2.provider_request_gate SET last_started_at=clock_timestamp()-interval '2 minutes' WHERE provider_id='step07-fixture'");
 const reservations=await Promise.all([cmd("SELECT psp_history_v2.reserve_provider_request('step07-fixture',60000)"),cmd("SELECT psp_history_v2.reserve_provider_request('step07-fixture',60000)")]);

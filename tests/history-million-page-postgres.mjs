@@ -82,7 +82,7 @@ if(process.env.PSP_INTEGRATED_BROWSER==='1'){
  const invoke=async(query,token='Bearer fixture.owner.token')=>{const r={code:0,body:null,setHeader(){},status(n){this.code=n;return this;},json(b){this.body=b;return this;},end(){return this;}};await api({method:'POST',headers:{origin:'https://www.pipsepaisa.com',authorization:token},body:{mode:'central-history',query}},r);return r;};
  const derived={};for(const target of ['M1','M2','M3','M5','M10','M15','M30','M45','H1','H2','H3','H4','H6','H8','H12','D1','W1','MN1']){
   timings.length=0;const t=performance.now(),query={...q,target,limit:50};const r=await invoke(query);assert.equal(r.code,200,target);assert.ok(r.body.bars.length>0,target);assert.ok(r.body.bars.every(b=>b.closed&&b.instrument==='XAUUSD'&&b.resolution===target&&b.endTime<=query.end),target);
-  assert.ok(timings.every(x=>x.rows<=x.limit&&x.limit<=60001),target);
+  assert.ok(timings.every(x=>x.rows<=x.limit&&x.limit<=60001),target);if(['M2','M3','M5','M10','M15','M30','M45'].includes(target))assert.ok(timings.every(x=>x.limit<=3001),'small derived page must avoid full source cap '+target);
   derived[target]={bars:r.body.bars.length,source:r.body.sourceResolution,ms:performance.now()-t,maxSourceRows:Math.max(...timings.map(x=>x.rows))};
  }
  for(const instrument of ['EURUSD','XAGUSD','BTCUSD','US30','WTIUSD']){
