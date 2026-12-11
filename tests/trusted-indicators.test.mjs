@@ -1,3 +1,4 @@
+import './deep-backtest.test.mjs';
 import './private-history-collector.test.mjs';
 import './private-history-archive.test.mjs';
 import test from 'node:test';import assert from 'node:assert/strict';import vm from 'node:vm';import {renderWorkspace} from '../api/private-chart.js';
