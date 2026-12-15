@@ -94,6 +94,7 @@ try{
   assert.ok(await page.evaluate(t=>window.unifiedRequests.some(q=>q.target===t),targetName));
   assert.ok(Number(await hist.getAttribute('data-available'))>1);
   await navigate('go',old);await selected(old);
+  await f.locator('#latest-bottom').click();const recent=await area.evaluate(e=>({from:Number(e.dataset.recentFrom),to:Number(e.dataset.recentTo)}));assert.ok(recent.from>old/1000&&recent.to>=recent.from,JSON.stringify({res,old,recent}));assert.equal(Number(await hist.getAttribute('data-first')),old);
   assert.equal(await f.locator('#displayed-timeframe').getAttribute('data-displayed-resolution'),res);
   assert.equal(await f.locator('body').getAttribute('data-unified-instance'),'retained');
   assert.equal(await nativeFrame.evaluate(e=>e.isConnected),true);
@@ -139,7 +140,7 @@ try{
   assert.match(result.actual,/\([+-]?\d+\.\d{2}%\)/);
  }
  await checkGoldDecimals(2);
- await setGoldDecimals('4');await checkGoldDecimals(4);
+ await f.locator('#rail-lock').click();await page.waitForFunction(()=>window.fixtureRows.length===1&&window.fixtureRows.every(r=>r.style.locked));await f.locator('#rail-lock').click();await page.waitForFunction(()=>window.fixtureRows.every(r=>!r.style.locked));await f.locator('#rail-hide').click();await page.waitForFunction(()=>window.fixtureRows.every(r=>r.style.hidden));await f.locator('#rail-hide').click();await page.waitForFunction(()=>window.fixtureRows.every(r=>!r.style.hidden));await f.locator('#rail-remove').click();await f.locator('#bulk-confirm-remove').waitFor();await f.locator('#bulk-cancel-remove').click();await f.locator('#bulk-dialog .dialog-close').click();await page.waitForFunction(()=>window.fixtureRows.length===1);for(let i=0;i<4;i++)await f.locator('#draw-undo').click();await page.waitForFunction(original=>JSON.stringify(window.fixtureRows)===JSON.stringify(original),drawings);await setGoldDecimals('4');await checkGoldDecimals(4);
  await setGoldDecimals('2');await checkGoldDecimals(2);
  assert.deepEqual(await page.evaluate(()=>window.fixtureRows),drawings);
  async function boundedDialog(id){
