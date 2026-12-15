@@ -1,6 +1,6 @@
 // Offline reviewed capacity upgrade candidate. Does not connect to Supabase or apply SQL.
 import {readFileSync,writeFileSync,mkdirSync} from 'node:fs';
-import {resolve,join} from 'node:path';
+import {resolve,join,relative,isAbsolute} from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {verifyManifest} from './history-step03-preflight.mjs';
 const root=fileURLToPath(new URL('../',import.meta.url));
@@ -28,7 +28,7 @@ if(process.argv[1]&&resolve(process.argv[1])===fileURLToPath(import.meta.url)){
  const out=process.argv[2];
  if(!out)throw Error('Explicit new private output directory required');
  const dest=resolve(out);
- if(dest===root||dest.startsWith(root+'/')||dest.startsWith(root+'\\'))throw Error('Keep candidate SQL outside repository');
+ const rel=relative(root,dest);if(!rel||(!rel.startsWith('..')&&!isAbsolute(rel)))throw Error('Keep candidate SQL outside repository');
  const files=buildGoldCapacityCandidates();
  mkdirSync(dest,{recursive:false,mode:0o700});
  for(const f of files)writeFileSync(join(dest,f.file),f.sql,{flag:'wx',mode:0o600});
