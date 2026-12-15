@@ -1,0 +1,11 @@
+# XAUUSD historical intake — 2026-12-15
+
+Owner scope: Gold only, earliest M1 2003-05-05; no 2000–2003 acquisition. No additional subscription or production activation.
+
+The owner-provided gzip was decompressed and checked against the original Drive CSV SHA-256 (match). Header: timestamp,open,high,low,close,volume. 8,021,808 data rows; 453,566,426 decompressed bytes; timestamps 2003-05-05T00:01:00Z to 2026-12-15T07:55:00Z; zero duplicate or reverse timestamps, non-minute timestamps or invalid OHLC/negative volume. 199,480 inter-record gaps greater than one minute; classify against a verified historical session calendar, never synthesize. Source stated Dukascopy bid, volume decimal; exact volume semantics not independently verified. Dataset bytes and private Drive link must not be committed.
+
+UTC bucket counts (weekly Monday, monthly calendar; not completeness assertions): M1 8021808, M2 4108747, M3 2769023, M5 1678826, M10 846686, M15 566365, M30 284184, M45 192342, H1 142228, H2 73222, H3 49308, H4 37902, H6 25700, H8 19589, H12 13472, D1 7354, W1 1233, MN1 284. Sum 18,838,273. Prefer base M1 and on-demand/cached rollups instead of unconditional materialization.
+
+Production read-only snapshot: database 354,544,787 bytes; legacy market 134,383 rows, dedicated Gold 13,510 rows. Legacy volume bigint cannot preserve decimal values; candidate central schema already has numeric volume. Pro subscription verified, actual free disk and restoration not verified. Existing 6.3m combined row admission cap is below input size; revise only after measured capacity and shared writer admission review. Existing backup/restore gate remains. Preserve legacy collectors and source identities; Biquote midpoint and Dukascopy bid must not be silently combined.
+
+Rights: https://www.dukascopy.com/swiss/english/legal-pages/terms-of-use/ limits general site downloads to personal noncommercial use. Specific storage and commercial redistribution permission not established. Keep candidate disabled; no upload of dataset to production, no public feed, no bypass of rights or capacity gate. Existing HistData-only local importer is not compatible with this CSV; use existing universal import infrastructure after explicit adapter, rights, volume semantics, backup/restore and capacity gates. No DDL or production data writes performed.
