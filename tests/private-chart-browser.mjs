@@ -86,7 +86,7 @@ try{
   console.log('PASS actual drawing tool anchors/persistence',kind);
  }
  for(const kind of ['brush','highlighter','polygon','polyline','path']){
-  await f.locator('[data-tool-group="shapes"]').click();await f.locator('[data-drawing="'+kind+'"]').click();
+  await f.locator('[data-tool-group="'+(['brush','highlighter'].includes(kind)?'brushes':'shapes')+'"]').click();await f.locator('[data-drawing="'+kind+'"]').click();
   if(['brush','highlighter'].includes(kind)){await page.mouse.move(box.x+180,box.y+140);await page.mouse.down();await page.mouse.move(box.x+250,box.y+220,{steps:12});await page.mouse.move(box.x+320,box.y+150,{steps:12});await page.mouse.up();}
   else{for(const p of [{x:180,y:140},{x:250,y:220},{x:320,y:150},{x:380,y:200}])await area.click({position:p});assert.equal(await page.evaluate(k=>window.fixtureRows.some(r=>r.kind===k),kind),false);await f.locator('#draw-finish-path').click();}
   await page.waitForFunction(k=>window.fixtureRows.some(r=>r.kind===k),kind);const row=await page.evaluate(k=>window.fixtureRows.find(r=>r.kind===k),kind);assert.ok(row.points.length>=4&&row.points.length<=128);assert.ok(row.points.every(p=>Number.isFinite(p.price)&&Number.isSafeInteger(p.time)));await f.locator('#floating-delete').click();await page.waitForFunction(k=>!window.fixtureRows.some(r=>r.kind===k),kind);console.log('PASS variable path stroke/finish/persistence',kind);
