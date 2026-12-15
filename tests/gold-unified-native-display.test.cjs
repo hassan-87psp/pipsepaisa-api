@@ -103,3 +103,20 @@ test('watchlist shares chart connection, never subscribes primary twice, filters
  handle.close();assert.equal(handle.tick({symbol:'GBPUSD',time:clock(),mid:1.2}),false);
  const next=channel.attach(conn,'GBPUSD');await next.sync();assert.deepEqual(invocations.at(-1),['Subscribe',['XAUUSD']]);next.close();
 });
+
+const simStart=html.indexOf('function runSmaStrategy('),simEnd=html.indexOf('function simRows()',simStart);
+const sim=vm.runInNewContext(html.slice(simStart,simEnd)+'\n({runSmaStrategy,paperFillPrice,paperNet})');
+test('strategy uses only next observed open after a close signal, charges both sides and never forces an end fill',()=>{
+ const closes=[10,9,8,12,13,7,6,5],rows=closes.map((close,i)=>({openTime:1704067200000+i*60000,open:i===4?20:i===6?10:close,close}));
+ const params={fast:2,slow:3,capital:1000,feeBps:0,slipBps:0};
+ const r=sim.runSmaStrategy(rows,params);assert.equal(r.trades.length,1);assert.equal(r.trades[0].entryTime,rows[4].openTime);assert.equal(r.trades[0].entry,20);assert.equal(r.trades[0].exitTime,rows[6].openTime);assert.equal(r.trades[0].exit,10);assert.equal(r.equity,500);assert.equal(r.returnPct,-50);
+ const costs=sim.runSmaStrategy(rows,{...params,feeBps:10,slipBps:10});assert.ok(costs.equity<r.equity);
+ const open=sim.runSmaStrategy(rows.slice(0,5),params);assert.equal(open.trades.length,0);assert.equal(open.open,true);assert.equal(open.equity,650);
+ assert.throws(()=>sim.runSmaStrategy(rows,{...params,fast:3}),/Invalid/);assert.throws(()=>sim.runSmaStrategy(rows.slice().reverse(),params),/unordered/);
+});
+test('paper fills use exact streamed ask and bid, disallow stale/rest/unknown-market and compute fee-aware P/L',()=>{
+ const now=1704067200000,q={provider:'biquote',transport:'stream',live:true,marketState:'open',providerTime:now,received:now,bid:99,ask:100};
+ assert.equal(sim.paperFillPrice(q,'buy',now),100);assert.equal(sim.paperFillPrice(q,'sell',now),99);
+ for(const changed of [{transport:'rest'},{marketState:'closed'},{marketState:null},{providerTime:now-6000},{received:now-6000},{provider:'other'},{ask:98}])assert.equal(sim.paperFillPrice({...q,...changed},'buy',now),null);
+ assert.equal(sim.paperNet({side:'long',entry:100,quantity:2,feeBps:0},99),-2);assert.equal(sim.paperNet({side:'short',entry:100,quantity:2,feeBps:0},90),20);assert.ok(Math.abs(sim.paperNet({side:'long',entry:100,quantity:2,feeBps:10},110)-19.58)<1e-9);
+});
