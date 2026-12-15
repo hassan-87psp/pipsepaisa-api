@@ -11,7 +11,7 @@ for(const [header,expected] of [['Bearer fixture.other.token',403],['',401],['Be
  const res=response();await handler({method:'POST',headers:{origin,authorization:header},body:{mode:'workspace',nonce}},res);assert.equal(res.code,expected);if(expected!==200)assert.equal(res.body?.html,undefined);
 }
 const res=response();await handler({method:'POST',headers:{origin,authorization:'Bearer fixture.owner.token'},body:{mode:'workspace',nonce}},res);
-const html=res.body.html;assert.match(html,/psp-drawing-nonce/);assert.doesNotMatch(html,/Bearer fixture.owner.token/);
+const html=res.body.html.replace("const chart=createPineChart(document.getElementById('chart'));","const chart=createPineChart(document.getElementById('chart'));globalThis.__fixtureChart=chart;");assert.ok(html.includes('globalThis.__fixtureChart=chart;'));assert.match(html,/psp-drawing-nonce/);assert.doesNotMatch(html,/Bearer fixture.owner.token/);
 const browser=await chromium.launch({headless:true});
 try{
  const page=await browser.newPage({viewport:{width:1440,height:900}});const errors=[];page.on('pageerror',e=>{errors.push(e.message);console.error('Browser error stack:',e.stack);});
@@ -53,10 +53,10 @@ try{
   const first=Number(await hist.getAttribute('data-first'));assert.ok(Number.isSafeInteger(first)&&first%(width*1000)===0,'timeframe first boundary '+interval);
   assert.ok(data.bars.some(r=>Date.parse(r.openTime)===first),'first displayed candle absent from genuine response '+interval);
   const value=await ohlc.evaluate(e=>({...e.dataset}));assert.ok(Number.isSafeInteger(Number(value.time))&&Number(value.time)%width===0,'displayed OHLC boundary '+interval);assert.ok(Number(value.high)>=Math.max(Number(value.open),Number(value.close),Number(value.low)));
-  return {first,available:Number(await hist.getAttribute('data-available')),mode:await display.getAttribute('data-mode')};
+  return {first,available:Number(await hist.getAttribute('data-available')),mode:await display.getAttribute('data-mode'),firstRenderMs:Number(await display.getAttribute('data-first-render-ms')),renderMs:Number(await display.getAttribute('data-render-ms'))};
  }
  async function change(id,interval,width){const started=performance.now();await f.locator('button[data-resolution="'+id+'"]').click();const result=await waitSeries(id,interval,width);return {...result,ms:Math.round(performance.now()-started)};}
- await waitSeries(...resolutions[0]);
+ const initial=await waitSeries(...resolutions[0]);
  // Background request follows initial paint and must not change the active series.
  await page.waitForTimeout(2400);assert.ok(captured.has('5m'),'idle M5 preload missing');assert.equal(await display.getAttribute('data-displayed-resolution'),'1');
  const preloaded=await change(...resolutions[1]);assert.equal(preloaded.mode,'memory');await change(...resolutions[0]);
@@ -73,5 +73,5 @@ try{
  failInterval='30m';await f.locator('button[data-resolution="30"]').click();await f.locator('button[data-resolution="1"]').click();await waitSeries('1','1m',60);await page.waitForTimeout(500);assert.equal(await display.getAttribute('data-displayed-resolution'),'1');failInterval=null;
  await f.locator('#indicators-open').click();assert.equal(await f.locator('.indicator-row').count(),1);assert.match(await f.locator('.indicator-row').innerText(),/SMA 20/);await f.locator('#indicator-dialog .dialog-close').click();
  assert.deepEqual(await page.evaluate(()=>window.fixtureRows),saved);assert.equal(await f.locator('body').getAttribute('data-theme'),'dark');assert.deepEqual(errors,[]);
- console.log('NATIVE_TIMEFRAME_SWITCH_ACCEPTANCE',JSON.stringify({cold,cached,d1,preloaded,actualProviderIntervals:[...captured.keys()],requests:[...requests],drawingPreserved:true,indicatorPreserved:true,themePreserved:true,rapidStaleProtection:true,simulatedNetworkInterruption:true}));
+ const phases=await area.evaluate(()=>globalThis.__fixtureChart.interactionMetrics());console.log('NATIVE_TIMEFRAME_SWITCH_ACCEPTANCE',JSON.stringify({initial,cold,cached,d1,preloaded,renderPhases:phases.resets,actualProviderIntervals:[...captured.keys()],requests:[...requests],drawingPreserved:true,indicatorPreserved:true,themePreserved:true,rapidStaleProtection:true,simulatedNetworkInterruption:true}));
 }finally{await browser.close();}
