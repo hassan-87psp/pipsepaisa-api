@@ -1,0 +1,22 @@
+name: Gold history intake
+on:
+  pull_request:
+    paths:
+      - 'lib/history-dukascopy-gold-intake.mjs'
+      - 'scripts/prepare-dukascopy-gold-batches.mjs'
+      - 'tests/history-dukascopy-gold-intake.test.mjs'
+      - 'lib/history-provider-registry.mjs'
+      - '.github/workflows/history-gold-intake.yml'
+permissions:
+  contents: read
+jobs:
+  offline-tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: node --check scripts/prepare-dukascopy-gold-batches.mjs
+      - run: node --test tests/history-dukascopy-gold-intake.test.mjs tests/history-provider-registry.test.mjs tests/history-universal-import.test.mjs
