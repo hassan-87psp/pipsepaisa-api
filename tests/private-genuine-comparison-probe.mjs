@@ -35,7 +35,9 @@ try{
  },{html,nonce});
  const f=page.frameLocator('#chartframe'),area=f.locator('#chart');
  await f.locator('#history-status[data-first]').waitFor({state:'attached',timeout:45000});
- await f.locator('#compare-top').click();await f.locator('#compare-symbol option[value="EURUSD"]').waitFor({state:'attached',timeout:30000});
+ await f.locator('.drawing-note').filter({hasText:'Cloud saved'}).waitFor({state:'attached',timeout:30000});
+ await f.locator('#catalogue-status[title^="Listing verified"]').waitFor({state:'attached',timeout:30000}).catch(async e=>{console.log('GENUINE_CATALOGUE_STATUS',await f.locator('#catalogue-status').textContent());throw e;});
+ await f.locator('#compare-top').click();await f.locator('#compare-symbol option[value="EURUSD"]').waitFor({state:'attached',timeout:10000}).catch(async e=>{console.log('GENUINE_COMPARISON_OPTIONS',await f.locator('#compare-symbol option').allTextContents());throw e;});
  await f.locator('#compare-symbol').selectOption('EURUSD');await f.locator('#compare-load').click();
  await area.locator('xpath=self::*[@data-compare-symbol="EURUSD"]').waitFor({state:'attached',timeout:30000});
  await f.locator('#compare-dialog .dialog-close').click();
