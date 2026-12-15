@@ -4,7 +4,7 @@ import vm from 'node:vm';
 import {renderWorkspace} from '../api/private-chart.js';
 // Exercise the exact shipped controller, not a parallel reimplementation.
 // All numbers below are synthetic fixtures for lifecycle tests only.
-function harness({nativeSeed=null}={}){
+function harness({nativeSeed=null,onDeepHistory=()=>{}}={}){
  const html=renderWorkspace('https://www.pipsepaisa.com','fixture-1234567890123456');
  const coreStart=html.lastIndexOf("(()=>{'use strict';",html.indexOf('const intervals=Object.freeze'));
  const coreEnd=html.indexOf('})();',html.indexOf("Object.defineProperty(globalThis,'PSPBiquoteCore'"))+5;
@@ -18,7 +18,7 @@ function harness({nativeSeed=null}={}){
  const row=(symbol,resolution,offset=0)=>{const width=ctx.PSPBiquoteCore.durations[ctx.PSPBiquoteCore.timeframe(resolution)],openTime=Math.floor(clock/width)*width-2*width+offset*width;const base=symbol==='XAUUSD'?2500:1.2;return {symbol,resolution,provider:'biquote',instrument:'BIQUOTE:'+symbol,providerSymbol:symbol,openTime,closeTime:openTime+width-1,open:base,high:base+.1,low:base-.1,close:base,volume:1,priceBasis:'provider-ohlc',isOpen:false,providerClosed:true};};
  const feed={candles(symbol,resolution,count,signal,range){const q={symbol,resolution,count,signal,range};requests.push(q);if(fail===resolution)return Promise.reject(Error('fixture network'));if(hold===resolution||range&&olderHold)return new Promise(resolve=>pending.push({q,resolve}));return Promise.resolve(range?[]:[row(symbol,resolution)]);},subscribe:async(symbol,o)=>{subscriptions.push({symbol,...o});return async()=>{};},latest:async()=>{throw Error('fixture quote unavailable');},restBlockedUntil:()=>blocked};
  const chart={setCandles:r=>paints.push(Array.from(r)),refreshCandles:r=>paints.push(Array.from(r)),prependCandles:r=>paints.push(Array.from(r)),updateCandle:r=>paints.push([r]),captureViewport:()=>viewport,restoreViewport:v=>{restored.push(v);return true;},onVisibleRange:f=>{rangeCb=f;return()=>{};}};
- const controller=ctx.controllerFactory({feed,chart,nativeSeed,now:()=>clock,onDisplay:d=>displays.push(d),onQuote:q=>quotes.push(q),onHistory:(state,c)=>histories.push({state,...c})});
+ const controller=ctx.controllerFactory({feed,chart,nativeSeed,onDeepHistory,now:()=>clock,onDisplay:d=>displays.push(d),onQuote:q=>quotes.push(q),onHistory:(state,c)=>histories.push({state,...c})});
  const flush=async()=>{for(let i=0;i<20;i++)await Promise.resolve();};
  const advance=async ms=>{clock+=ms;for(const [id,t] of [...timers])if(t.at<=clock){timers.delete(id);void t.fn();}await flush();};
  return {controller,requests,pending,subscriptions,paints,displays,quotes,histories,restored,viewport:v=>viewport=v,row,advance,flush,range:r=>rangeCb(r),hold:r=>hold=r,older:v=>olderHold=v,fail:r=>fail=r,block:v=>blocked=v,now:()=>clock};
@@ -71,3 +71,5 @@ test('late starter cannot paint a superseded resolution or replace live provider
  await h.controller.open('XAUUSD','1');await h.flush();release([h.row('XAUUSD','1',-1)]);await h.flush();assert.equal(h.displays.at(-1).mode,'provider');
  }finally{await h.controller.dispose();}
 });
+
+ test('Gold native historical boundary offers deep history without touching the live subscription',async()=>{const offers=[];const h=harness({onDeepHistory:q=>offers.push(q)});try{await h.controller.open('XAUUSD','60');const sub=h.subscriptions.at(-1);h.range({from:0,to:50});await h.advance(220);assert.equal(offers.length,1);assert.equal(offers[0].symbol,'XAUUSD');assert.equal(offers[0].resolution,'60');assert.equal(sub.signal.aborted,false);await h.controller.open('XAUUSD','5');h.range({from:0,to:50});await h.advance(220);assert.equal(offers.length,1);}finally{await h.controller.dispose();}});
