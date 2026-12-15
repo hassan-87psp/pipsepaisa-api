@@ -8,8 +8,12 @@ mapfile -t paths < <(node scripts/history-step03-preflight.mjs --files)
 files=()
 for path in "${paths[@]}"; do name="${path#supabase/}"; files+=("${name%.sql}"); done
 work=$(mktemp -d); trap 'rm -rf "$work"' EXIT
+if [[ "${GOLD_CAPACITY_FIXTURE:-}" == 1 ]]; then
+  node scripts/history-gold-capacity-candidates.mjs "$work/capacity"
+fi
 apply() {
   local name="$1" file="supabase/$1.sql" sha previous
+  if [[ "${GOLD_CAPACITY_FIXTURE:-}" == 1 && -f "$work/capacity/$name.sql" ]]; then file="$work/capacity/$name.sql"; fi
   sha=$(sha256sum "$file" | cut -d' ' -f1)
   previous=$(psql -X -Atc "SELECT sha256 FROM psp_history_deploy.applied WHERE name='$name'")
   if [[ -n "$previous" ]]; then [[ "$previous" == "$sha" ]] || return 1; echo "MIGRATION_ALREADY_APPLIED $name"; return; fi
@@ -20,6 +24,9 @@ apply() {
 }
 for f in "${files[@]}"; do apply "$f"; done
 for f in "${files[@]}"; do apply "$f"; done
+if [[ "${GOLD_CAPACITY_FIXTURE:-}" == 1 ]]; then
+  psql -X -v ON_ERROR_STOP=1 -c "SELECT fixture.assert(psp_collector_control.has_room(3999999999) AND NOT psp_collector_control.has_room(4000000000),'new byte capacity boundary'); SELECT fixture.assert(position('10000000' in pg_get_functiondef('psp_history_v2.finish_import(bigint)'::regprocedure))>0,'import row capacity mismatch');"
+fi
 psql -X -v ON_ERROR_STOP=1 -c "SELECT fixture.assert((SELECT count(*) FROM psp_history_v2.candles)=0,'migration fabricated candles');"
 psql -X -v ON_ERROR_STOP=1 -f tests/history-integrated-verify.sql
 psql -X -v ON_ERROR_STOP=1 -f tests/history-import-state.sql
