@@ -103,6 +103,38 @@ try{
   unifiedResults.push(targetName);
  }
  assert.equal(unifiedResults.length,10);
+ // Independent UI phase 01 regression: real existing actions, no fake feature buttons.
+ await f.locator('#interval-open').click();
+ assert.deepEqual(await f.locator('#interval-list .interval-heading').allTextContents(),['Minutes','Hours','Days','Weeks','Months']);
+ await f.getByRole('button',{name:'Favorite 2h',exact:true}).click();
+ await page.waitForFunction(()=>window.fixturePrefs.favoriteIntervals.includes('120'));
+ await f.locator('#interval-dialog .dialog-close').click();
+ await f.locator('button[data-resolution="120"]').waitFor();
+ await f.locator('button[data-resolution="120"]').click();
+ await f.locator('#displayed-timeframe[data-displayed-resolution="120"]').waitFor({timeout:45000});
+ assert.equal(await f.locator('button[data-resolution="120"]').getAttribute('aria-pressed'),'true');
+ assert.equal(await f.locator('.timeframes [data-resolution]').count(),14);
+ assert.equal(await f.locator('#capture-top').isVisible(),true);
+ await f.locator('#capture-top').click();assert.match(await f.locator('#captured-chart').getAttribute('src'),/^data:image\/png;base64,/);await f.locator('#capture-dialog .dialog-close').click();
+ await f.locator('#chart-type-open').click();assert.equal(await f.locator('[data-chart-type] svg').count(),9);
+ await f.locator('[data-chart-type="line"]').click();assert.equal(await f.locator('#chart').getAttribute('data-chart-type'),'line');
+ assert.equal(await f.locator('#chart-type-open svg path').getAttribute('d'),'m3 18 6-8 5 5 7-11');
+ await f.locator('#chart-type-open').click();await f.locator('[data-chart-type="candles"]').click();
+ await f.locator('#replay-top').click();await f.locator('#replay-bar').waitFor();assert.match(await f.locator('#status').innerText(),/Historical replay/);
+ await f.locator('#replay-exit').click();await f.locator('#history-status[data-state="available"]').waitFor({state:'attached',timeout:45000});
+ const visual=[];
+ for(const [width,height] of [[1920,1080],[1440,900],[1366,768],[1024,768],[768,1024],[390,844],[844,390]]){
+  await page.setViewportSize({width,height});
+  for(const theme of ['light','dark']){
+   if(await f.locator('body').getAttribute('data-theme')!==theme)await toggleTheme();
+   const d=await f.locator('body').evaluate(b=>({width:b.clientWidth,scroll:b.scrollWidth,toolbar:b.querySelector('.toolbar').getBoundingClientRect().height,rail:b.querySelector('.drawing-rail').getBoundingClientRect().width,chart:b.querySelector('#chart').clientWidth,icons:[...b.querySelectorAll('.toolbar button svg,.drawing-rail button svg')].filter(x=>x.getBoundingClientRect().width>0).every(x=>x.getAttribute('viewBox')==='0 0 24 24'),more:b.querySelector('#more-open').getBoundingClientRect().right}));
+   assert.ok(d.scroll<=d.width+1&&d.chart>0&&d.toolbar===44&&d.icons&&d.more<=d.width+1,JSON.stringify({width,height,theme,...d}));
+   await page.screenshot({path:'history-interface-evidence/ui-'+width+'x'+height+'-'+theme+'.png'});visual.push({width,height,theme,...d});
+  }
+ }
+ await page.setViewportSize({width:1440,height:900});if(await f.locator('body').getAttribute('data-theme')!=='light')await toggleTheme();
+ console.log('PSP_COMPACT_WORKSPACE_ACCEPTANCE',JSON.stringify({visual,liveFavorites:14,styleIcons:9,directCapture:true,directReplay:true,archiveFixtureOnly:true}));
+
  console.log('UNIFIED_BROWSER_FIXTURE_ACCEPTANCE',JSON.stringify({unifiedResults,realNativeHistory:true,controlledArchive:true,retainedIframe:true}));
  await f.locator('#record-mode').click();assert.match(await f.locator('body').getAttribute('class'),/recording/);await f.locator('#record-mode').click();await f.locator('#chart-fullscreen').click();await page.waitForFunction(()=>!!document.fullscreenElement);await f.locator('#chart-fullscreen').click();
  assert.deepEqual(errors,[]);console.log('HISTORY_INTERFACE_ACCEPTANCE',JSON.stringify({sizes,genuineInitial:true,archiveFixtureOnly:true,actualSelectedCoordinates:true,keyboard:true,oldestLatest:true,customRange:true,drawingsPreserved:true,indicatorPreserved:true,recording:true,fullscreen:true}));
