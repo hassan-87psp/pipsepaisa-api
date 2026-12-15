@@ -11,7 +11,7 @@ for(const [header,expected] of [['Bearer fixture.other.token',403],['',401],['Be
  const res=response();await handler({method:'POST',headers:{origin,authorization:header},body:{mode:'workspace',nonce}},res);assert.equal(res.code,expected);if(expected!==200)assert.equal(res.body?.html,undefined);
 }
 const res=response();await handler({method:'POST',headers:{origin,authorization:'Bearer fixture.owner.token'},body:{mode:'workspace',nonce}},res);
-const html=res.body.html;assert.match(html,/psp-drawing-nonce/);assert.doesNotMatch(html,/Bearer fixture.owner.token/);
+const html=res.body.html.replace("const chart=createPineChart(document.getElementById('chart'));","const chart=createPineChart(document.getElementById('chart'));globalThis.__fixtureChart=chart;");assert.match(html,/psp-drawing-nonce/);assert.doesNotMatch(html,/Bearer fixture.owner.token/);
 const browser=await chromium.launch({headless:true});
 try{
  const page=await browser.newPage({viewport:{width:1440,height:900}});const errors=[];page.on('pageerror',e=>{errors.push(e.message);console.error('Browser error stack:',e.stack);});
@@ -31,6 +31,8 @@ try{
    await route.fulfill({status:200,headers:{'access-control-allow-origin':'*','content-type':'application/json'},json:data});
   }catch(e){await route.abort('failed').catch(()=>{});}
  });
+ // Controlled comparison-only fixture: actual native timestamps, explicit fixture prices, no claimed live data.
+ let comparisons=0;await page.route('https://biquote.io/api/EURUSD/ohlc?**',async route=>{const u=new URL(route.request().url()),interval=u.searchParams.get('interval');if(interval!=='1m'||!captured.has('1m'))return route.continue();comparisons++;const bars=captured.get('1m').bars.filter(r=>r.isOpen!==true&&Date.parse(r.openTime)+60000<Date.now()).slice(-50).map((r,i)=>({...r,open:1+i/10000,high:1.001+i/10000,low:.999+i/10000,close:1.0001+i/10000,isOpen:false}));return route.fulfill({status:200,headers:{'access-control-allow-origin':'*'},json:{symbol:'EURUSD',interval,bars}});});
  await page.goto(origin+'/__private-chart-fixture');
  await page.evaluate(({html,nonce})=>{
   window.fixtureRows=[];window.fixtureWrites=0;window.derivedRequests=[];window.archiveRequests=[];window.archiveCancels=[];window.archiveMode='pages';window.fixturePrefs={version:1,theme:'light',favoriteTools:[],favoriteIntervals:['1','5','15','30','60','240','D'],favoriteSymbols:[],recentSymbols:[],watchlists:[],activeWatchlist:null,layouts:[],activeLayout:null};const frame=document.getElementById('chartframe');
@@ -55,6 +57,9 @@ try{
  const f=page.frameLocator('#chartframe'),hist=f.locator('#history-status'),area=f.locator('#chart'),date=f.locator('#date-dialog'),cover=f.locator('#coverage-dialog');
  await f.locator('#history-status[data-first]').waitFor({state:'attached',timeout:45000});
  await f.locator('.drawing-note').filter({hasText:'Cloud saved'}).waitFor({state:'attached',timeout:30000});
+ await f.locator('#compare-top').click();await f.locator('#compare-symbol option[value="EURUSD"]').waitFor({state:'attached',timeout:30000});await f.locator('#compare-symbol').selectOption('EURUSD');await f.locator('#compare-load').click();await area.locator('xpath=self::*[@data-compare-symbol="EURUSD"]').waitFor({state:'attached',timeout:30000});assert.ok(Number(await area.getAttribute('data-compare-count'))>=2);assert.match(await f.locator('#compare-status').innerText(),/snapshot, not live/);assert.ok(comparisons>=1);await f.locator('#compare-dialog .dialog-close').click();assert.match(await f.locator('#compare-summary').innerText(),/Historical snapshot/);await f.locator('#compare-top').click();await f.locator('#compare-remove').click();assert.equal(await area.getAttribute('data-compare-symbol'),null);await f.locator('#compare-dialog .dialog-close').click();
+ await f.locator('#more-open').click();await f.locator('#quick-search-more').click();await f.locator('#quick-query').fill('chart settings');assert.equal(await f.locator('#quick-results button').count(),1);await f.locator('#quick-query').press('Enter');await f.locator('#settings-dialog').waitFor();await f.locator('#settings-dialog .dialog-close').click();
+ assert.equal(await f.locator('[data-drawing]').evaluateAll(xs=>new Set(xs.map(x=>x.dataset.drawing)).size),71);
  await f.locator('[data-drawing="rectangle"]').click();await area.click({position:{x:180,y:130}});await area.click({position:{x:320,y:240}});await page.waitForFunction(()=>window.fixtureRows.length===1);const drawings=await page.evaluate(()=>window.fixtureRows);
  await f.locator('#indicators-open').click();await f.locator('#indicator-add').click();await f.locator('.indicator-row').waitFor();await f.locator('#indicator-dialog .dialog-close').click();
  await page.waitForFunction(()=>window.archiveRequests.some(r=>r.interval==='1m'));
@@ -94,6 +99,7 @@ try{
   assert.ok(await page.evaluate(t=>window.unifiedRequests.some(q=>q.target===t),targetName));
   assert.ok(Number(await hist.getAttribute('data-available'))>1);
   await navigate('go',old);await selected(old);
+  await f.locator('#latest-bottom').click();const recent=await area.evaluate(e=>({from:Number(e.dataset.recentFrom),to:Number(e.dataset.recentTo)}));assert.ok(recent.from>old/1000&&recent.to>=recent.from,JSON.stringify({res,old,recent}));const actual=await area.evaluate(()=>window.__fixtureChart.visibleDates());assert.ok(actual?.from>old/1000&&actual.to>=recent.to,JSON.stringify({res,old,recent,actual}));assert.equal(Number(await hist.getAttribute('data-first')),old);
   assert.equal(await f.locator('#displayed-timeframe').getAttribute('data-displayed-resolution'),res);
   assert.equal(await f.locator('body').getAttribute('data-unified-instance'),'retained');
   assert.equal(await nativeFrame.evaluate(e=>e.isConnected),true);
@@ -139,7 +145,7 @@ try{
   assert.match(result.actual,/\([+-]?\d+\.\d{2}%\)/);
  }
  await checkGoldDecimals(2);
- await setGoldDecimals('4');await checkGoldDecimals(4);
+ await f.locator('#rail-lock').click();await page.waitForFunction(()=>window.fixtureRows.length===1&&window.fixtureRows.every(r=>r.style.locked));await f.locator('#rail-lock').click();await page.waitForFunction(()=>window.fixtureRows.every(r=>!r.style.locked));await f.locator('#rail-hide').click();await page.waitForFunction(()=>window.fixtureRows.every(r=>r.style.hidden));await f.locator('#rail-hide').click();await page.waitForFunction(()=>window.fixtureRows.every(r=>!r.style.hidden));await f.locator('#rail-remove').click();await f.locator('#bulk-confirm-remove').waitFor();await f.locator('#bulk-cancel-remove').click();await f.locator('#bulk-dialog .dialog-close').click();await page.waitForFunction(()=>window.fixtureRows.length===1);for(let i=0;i<4;i++)await f.locator('#draw-undo').click();await page.waitForFunction(original=>JSON.stringify(window.fixtureRows)===JSON.stringify(original),drawings);await setGoldDecimals('4');await checkGoldDecimals(4);
  await setGoldDecimals('2');await checkGoldDecimals(2);
  assert.deepEqual(await page.evaluate(()=>window.fixtureRows),drawings);
  async function boundedDialog(id){
@@ -159,6 +165,8 @@ try{
    await page.screenshot({path:'history-interface-evidence/ui-'+width+'x'+height+'-'+theme+'.png'});visual.push({width,height,theme,...d});
    // Exercise the existing controls, not mock-up-only markup.
    await f.locator('#symbol-open').click();await boundedDialog('symbol-dialog');
+   if(await f.locator('#compare-top').isVisible())await f.locator('#compare-top').click();else{await f.locator('#more-open').click();await f.locator('#compare-more').click();}await boundedDialog('compare-dialog');
+   await f.locator('#more-open').click();await f.locator('#quick-search-more').click();await boundedDialog('quick-search-dialog');
    await f.locator('#interval-open').click();await boundedDialog('interval-dialog');
    await f.locator('#chart-type-open').click();await boundedDialog('chart-type-dialog');
    await f.locator('#indicators-open').click();await boundedDialog('indicator-dialog');
