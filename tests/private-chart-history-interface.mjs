@@ -35,7 +35,14 @@ try{
  await page.evaluate(({html,nonce})=>{
   window.fixtureRows=[];window.fixtureWrites=0;window.derivedRequests=[];window.archiveRequests=[];window.archiveCancels=[];window.archiveMode='pages';window.fixturePrefs={version:1,theme:'light',favoriteTools:[],favoriteIntervals:['1','5','15','30','60','240','D'],favoriteSymbols:[],recentSymbols:[],watchlists:[],activeWatchlist:null,layouts:[],activeLayout:null};const frame=document.getElementById('chartframe');
   window.addEventListener('message',e=>{
-   if(e.origin!=='null'||e.source!==frame.contentWindow||e.data?.nonce!==nonce)return;if(e.data.type==='psp-archive-view-open'){window.derivedRequests.push(e.data.query);return;}if(['psp-preferences-load','psp-preferences-save'].includes(e.data.type)){if(e.data.type==='psp-preferences-save')window.fixturePrefs=e.data.value;frame.contentWindow.postMessage({type:'psp-preferences-result',nonce,requestId:e.data.requestId,ok:true,value:window.fixturePrefs},'*');return;}if(e.data.type==='psp-biquote-archive-cancel'){window.archiveCancels.push(e.data.requestId);return;}if(e.data.type==='psp-biquote-archive-request'){const q=e.data.query,id=e.data.requestId;window.archiveRequests.push({id,...q});const count=window.archiveRequests.filter(r=>r.interval===q.interval).length,width={'1m':60000,'5m':300000,'15m':900000,'30m':1800000,'1h':3600000,'4h':14400000,'1d':86400000}[q.interval];const rows=window.archiveMode==='pages'&&count<=2?Array.from({length:120},(_,i)=>({openTime:new Date(q.before-(120-i)*width).toISOString(),open:q.open,high:q.high,low:q.low,close:q.close,tickVolume:i===0?null:1,source:q.source,isOpen:false})):[];const send=()=>frame.contentWindow.postMessage({type:'psp-biquote-archive-result',nonce,requestId:id,ok:true,value:{compatible:true,provider:'biquote',symbol:q.symbol,interval:q.interval,continuityGuaranteed:false,bars:rows}},'*');if(window.archiveMode==='slow')setTimeout(send,1200);else send();return;} if(e.data.type!=='psp-drawing-ready')return;
+   if(e.origin!=='null'||e.source!==frame.contentWindow||e.data?.nonce!==nonce)return;if(e.data.type==='psp-unified-gold-request'){
+    const q=e.data.query;window.unifiedRequests??=[];window.unifiedRequests.push(q);
+    const start=q.target==='MN1'?Date.UTC(2020,0,1):Date.UTC(2020,0,6);
+    const width={H1:1,H2:2,H3:3,H4:4,H6:6,H8:8,H12:12,D1:24,W1:168}[q.target];
+    const end=q.target==='MN1'?Date.UTC(2020,1,1):start+width*3600000;
+    const bars=end<=q.before?[{instrument:'XAUUSD',resolution:q.target,provider:'owner-upload',upstreamSource:'fixture-only',priceBasis:'bid',openTime:start,endTime:end,open:1500,high:1510,low:1490,close:1505,closed:true,completion:'closed',volume:null}]:[];
+    frame.contentWindow.postMessage({type:'psp-unified-gold-result',nonce,requestId:e.data.requestId,ok:true,bars,before:null},'*');return;
+   }if(e.data.type==='psp-archive-view-open'){window.derivedRequests.push(e.data.query);return;}if(['psp-preferences-load','psp-preferences-save'].includes(e.data.type)){if(e.data.type==='psp-preferences-save')window.fixturePrefs=e.data.value;frame.contentWindow.postMessage({type:'psp-preferences-result',nonce,requestId:e.data.requestId,ok:true,value:window.fixturePrefs},'*');return;}if(e.data.type==='psp-biquote-archive-cancel'){window.archiveCancels.push(e.data.requestId);return;}if(e.data.type==='psp-biquote-archive-request'){const q=e.data.query,id=e.data.requestId;window.archiveRequests.push({id,...q});const count=window.archiveRequests.filter(r=>r.interval===q.interval).length,width={'1m':60000,'5m':300000,'15m':900000,'30m':1800000,'1h':3600000,'4h':14400000,'1d':86400000}[q.interval];const rows=window.archiveMode==='pages'&&count<=2?Array.from({length:120},(_,i)=>({openTime:new Date(q.before-(120-i)*width).toISOString(),open:q.open,high:q.high,low:q.low,close:q.close,tickVolume:i===0?null:1,source:q.source,isOpen:false})):[];const send=()=>frame.contentWindow.postMessage({type:'psp-biquote-archive-result',nonce,requestId:id,ok:true,value:{compatible:true,provider:'biquote',symbol:q.symbol,interval:q.interval,continuityGuaranteed:false,bars:rows}},'*');if(window.archiveMode==='slow')setTimeout(send,1200);else send();return;} if(e.data.type!=='psp-drawing-ready')return;
    const channel=new MessageChannel();channel.port1.onmessage=({data:m})=>{
     if(m.op==='load')channel.port1.postMessage({id:m.id,ok:true,rows:window.fixtureRows});
     else if(m.op==='save'){window.fixtureRows=m.rows;window.fixtureWrites++;channel.port1.postMessage({id:m.id,ok:true});}
@@ -70,6 +77,33 @@ try{
   const dims=await f.locator('body').evaluate(e=>({scroll:e.scrollWidth,width:e.clientWidth,dialog:document.querySelector('#coverage-dialog').getBoundingClientRect().width,chart:document.querySelector('#chart').clientWidth}));assert.ok(dims.scroll<=dims.width+1&&dims.dialog<=width&&dims.chart>0,JSON.stringify(dims));await page.screenshot({path:'history-interface-evidence/'+width+'-light.png'});await cover.locator('.dialog-close').click();
   await toggleTheme();assert.equal(await f.locator('body').getAttribute('data-theme'),'dark');await f.locator('#coverage-open').click();await page.screenshot({path:'history-interface-evidence/'+width+'-dark.png'});await cover.locator('.dialog-close').click();await toggleTheme();sizes.push({width,...dims});
  }
- await page.setViewportSize({width:1440,height:900});await f.locator('#interval-open').click();assert.deepEqual(await f.locator('[data-archive-resolution]').evaluateAll(nodes=>nodes.map(n=>n.dataset.archiveResolution)),['2','3','10','20','45','120','180','360','480','720','W','M']);await f.locator('[data-archive-resolution="20"]').click();await page.waitForFunction(()=>window.derivedRequests.length===1);assert.deepEqual(await page.evaluate(()=>window.derivedRequests[0]),{symbol:'XAUUSD',resolution:'20'});await page.evaluate(()=>window.derivedRequests.length=0);await f.locator('#interval-open').click();await f.locator('[data-archive-resolution="120"]').click();await page.waitForFunction(()=>window.derivedRequests.length===1);assert.deepEqual(await page.evaluate(()=>window.derivedRequests[0]),{symbol:'XAUUSD',resolution:'120'});assert.equal(await f.locator('#displayed-timeframe').getAttribute('data-displayed-resolution'),'1');await f.locator('#record-mode').click();assert.match(await f.locator('body').getAttribute('class'),/recording/);await f.locator('#record-mode').click();await f.locator('#chart-fullscreen').click();await page.waitForFunction(()=>!!document.fullscreenElement);await f.locator('#chart-fullscreen').click();
+ await page.setViewportSize({width:1440,height:900});
+ await f.locator('#interval-open').click();
+ assert.deepEqual(await f.locator('[data-archive-resolution]').evaluateAll(nodes=>nodes.map(n=>n.dataset.archiveResolution)),['2','3','10','20','45']);
+ await f.locator('[data-archive-resolution="20"]').click();await page.waitForFunction(()=>window.derivedRequests.length===1);
+ assert.deepEqual(await page.evaluate(()=>window.derivedRequests[0]),{symbol:'XAUUSD',resolution:'20'});
+ await page.evaluate(()=>window.derivedRequests.length=0);
+ const nativeFrame=await page.locator('#chartframe').elementHandle();
+ await f.locator('body').evaluate(e=>{e.dataset.unifiedInstance='retained';});
+ const unifiedResults=[];
+ for(const [res,label,targetName] of [['60','1h','H1'],['120','2h','H2'],['180','3h','H3'],['240','4h','H4'],['360','6h','H6'],['480','8h','H8'],['720','12h','H12'],['D','1d','D1'],['W','1w','W1'],['M','1mo','MN1']]){
+  await f.locator('#interval-open').click();await f.locator('#interval-list').getByRole('button',{name:label,exact:true}).click();
+  await f.locator('#displayed-timeframe[data-displayed-resolution="'+res+'"]').waitFor({timeout:45000});
+  const old=targetName==='MN1'?Date.UTC(2020,0,1):Date.UTC(2020,0,6);
+  await f.locator('#history-status[data-first="'+old+'"]').waitFor({state:'attached',timeout:45000});
+  assert.ok(await page.evaluate(t=>window.unifiedRequests.some(q=>q.target===t),targetName));
+  assert.ok(Number(await hist.getAttribute('data-available'))>1);
+  await navigate('go',old);await selected(old);
+  assert.equal(await f.locator('#displayed-timeframe').getAttribute('data-displayed-resolution'),res);
+  assert.equal(await f.locator('body').getAttribute('data-unified-instance'),'retained');
+  assert.equal(await nativeFrame.evaluate(e=>e.isConnected),true);
+  assert.equal(await page.evaluate(()=>window.derivedRequests.length),0);
+  assert.match(await f.locator('#price').innerText(),/\d/);
+  assert.deepEqual(await page.evaluate(()=>window.fixtureRows),drawings);
+  unifiedResults.push(targetName);
+ }
+ assert.equal(unifiedResults.length,10);
+ console.log('UNIFIED_BROWSER_FIXTURE_ACCEPTANCE',JSON.stringify({unifiedResults,realNativeHistory:true,controlledArchive:true,retainedIframe:true}));
+ await f.locator('#record-mode').click();assert.match(await f.locator('body').getAttribute('class'),/recording/);await f.locator('#record-mode').click();await f.locator('#chart-fullscreen').click();await page.waitForFunction(()=>!!document.fullscreenElement);await f.locator('#chart-fullscreen').click();
  assert.deepEqual(errors,[]);console.log('HISTORY_INTERFACE_ACCEPTANCE',JSON.stringify({sizes,genuineInitial:true,archiveFixtureOnly:true,actualSelectedCoordinates:true,keyboard:true,oldestLatest:true,customRange:true,drawingsPreserved:true,indicatorPreserved:true,recording:true,fullscreen:true}));
 }finally{await browser.close();}
