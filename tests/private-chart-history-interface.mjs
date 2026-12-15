@@ -122,6 +122,33 @@ try{
  await f.locator('#chart-type-open').click();await f.locator('[data-chart-type="candles"]').click();
  await f.locator('#replay-top').click();await f.locator('#replay-bar').waitFor();assert.match(await f.locator('#status').innerText(),/Historical replay/);
  await f.locator('#replay-exit').click();await f.locator('#history-status[data-state="available"]').waitFor({state:'attached',timeout:45000});
+ // Presentation precision changes must not modify the raw OHLC readout datasets.
+ async function setGoldDecimals(value){
+  await f.locator('#settings-open').click();
+  await f.locator('[data-chart-settings-tab="scales"]').click();
+  await f.locator('#gold-price-precision').selectOption(value);
+  await f.locator('#apply-chart-settings').click();
+ }
+ async function checkGoldDecimals(digits){
+  await f.locator('#ohlc[data-open]').waitFor({state:'attached',timeout:15000});
+  const result=await f.locator('#ohlc').evaluate((e,n)=>({
+   actual:e.textContent,expected:'O '+new Intl.NumberFormat('en-US',{minimumFractionDigits:n,maximumFractionDigits:n}).format(Number(e.dataset.open)),
+   raw:['open','high','low','close'].map(k=>Number(e.dataset[k]))
+  }),digits);
+  assert.ok(result.raw.every(Number.isFinite)&&result.actual.startsWith(result.expected),JSON.stringify(result));
+  assert.match(result.actual,/\([+-]?\d+\.\d{2}%\)/);
+ }
+ await checkGoldDecimals(2);
+ await setGoldDecimals('4');await checkGoldDecimals(4);
+ await setGoldDecimals('2');await checkGoldDecimals(2);
+ assert.deepEqual(await page.evaluate(()=>window.fixtureRows),drawings);
+ async function boundedDialog(id){
+  const dialog=f.locator('#'+id);await dialog.waitFor();
+  const fit=await dialog.evaluate(el=>{const r=el.getBoundingClientRect();return r.width>0&&r.height>0&&r.left>=-1&&r.top>=-1&&r.right<=innerWidth+1&&r.bottom<=innerHeight+1;});
+  assert.equal(fit,true,id+' outside viewport');
+  await dialog.locator('.dialog-close').click();await dialog.waitFor({state:'hidden'});
+ }
+ async function openSettings(){if(await f.locator('#settings-open').isVisible())await f.locator('#settings-open').click();else{await f.locator('#more-open').click();await f.locator('#settings-more').click();}}
  const visual=[];
  for(const [width,height] of [[1920,1080],[1440,900],[1366,768],[1024,768],[768,1024],[390,844],[844,390]]){
   await page.setViewportSize({width,height});
@@ -130,6 +157,26 @@ try{
    const d=await f.locator('body').evaluate(b=>({width:b.clientWidth,scroll:b.scrollWidth,toolbar:b.querySelector('.toolbar').getBoundingClientRect().height,rail:b.querySelector('.drawing-rail').getBoundingClientRect().width,chart:b.querySelector('#chart').clientWidth,icons:[...b.querySelectorAll('.toolbar button svg,.drawing-rail button svg')].filter(x=>x.getBoundingClientRect().width>0).every(x=>x.getAttribute('viewBox')==='0 0 24 24'),more:b.querySelector('#more-open').getBoundingClientRect().right}));
    assert.ok(d.scroll<=d.width+1&&d.chart>0&&d.toolbar===44&&d.icons&&d.more<=d.width+1,JSON.stringify({width,height,theme,...d}));
    await page.screenshot({path:'history-interface-evidence/ui-'+width+'x'+height+'-'+theme+'.png'});visual.push({width,height,theme,...d});
+   // Exercise the existing controls, not mock-up-only markup.
+   await f.locator('#symbol-open').click();await boundedDialog('symbol-dialog');
+   await f.locator('#interval-open').click();await boundedDialog('interval-dialog');
+   await f.locator('#chart-type-open').click();await boundedDialog('chart-type-dialog');
+   await f.locator('#indicators-open').click();await boundedDialog('indicator-dialog');
+   await openSettings();await f.locator('[data-chart-settings-tab="scales"]').click();assert.equal(await f.locator('#gold-price-precision').inputValue(),'2');await boundedDialog('settings-dialog');
+   await f.locator('#more-open').click();await f.locator('#favorites-open').click();await boundedDialog('favorite-dialog');
+   await f.locator('#objects-open').click();await boundedDialog('objects-dialog');
+   await f.locator('#date-open').click();await boundedDialog('date-dialog');
+   for(const id of ['watch-open','alerts-open','tree-open','data-open','details-open','calendar-open','notifications-open']){
+    await f.locator('#'+id).click();const panel=f.locator('#side-panel');await panel.waitFor();
+    assert.equal(await f.locator('#'+id).getAttribute('aria-pressed'),'true');
+    await f.locator('#side-close').click();await panel.waitFor({state:'hidden'});
+   }
+   // Actual native popover positioning and keyboard dismissal.
+   const group=f.locator('[data-tool-group="lines"]');await group.click();
+   const menu=f.locator('#group-lines');await menu.waitFor();
+   assert.equal(await menu.evaluate(el=>{const r=el.getBoundingClientRect();return r.left>=-1&&r.top>=-1&&r.right<=innerWidth+1&&r.bottom<=innerHeight+1;}),true);
+   await group.click();await menu.waitFor({state:'hidden'});
+
   }
  }
  await page.setViewportSize({width:1440,height:900});if(await f.locator('body').getAttribute('data-theme')!=='light')await toggleTheme();
