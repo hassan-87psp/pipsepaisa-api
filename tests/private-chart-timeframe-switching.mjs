@@ -1,12 +1,14 @@
 import assert from 'node:assert/strict';
 import {chromium} from 'playwright';
-import {mkdir} from 'node:fs/promises';
-import {renderWorkspace} from '../api/private-chart.js';
+import {mkdir,readFile,writeFile} from 'node:fs/promises';
+const {renderWorkspace}=await import(process.env.PSP_BASELINE_WORKSPACE?'../api/.perf-baseline.mjs':'../api/private-chart.js');
+const replayFile=process.env.PSP_REPLAY_FILE,recordFile=process.env.PSP_RECORD_FILE,controlled=!!replayFile;
+const replayResponses=controlled?new Map(JSON.parse(await readFile(replayFile,'utf8'))):null;
 import access from '../lib/private-chart-access.cjs';
 const {createHandler}=access;
 const nonce='fixture-owner-1234567890',origin='https://www.pipsepaisa.com';
 function response(){return{code:0,body:null,headers:{},setHeader(k,v){this.headers[k]=v},status(v){this.code=v;return this},json(v){this.body=v;return this},end(){return this}}}
-const handler=createHandler({authorize:async h=>h==='Bearer fixture.owner.token',workspace:renderWorkspace});
+const authSamples=[];const handler=createHandler({authorize:async h=>{const start=performance.now();const allowed=h==='Bearer fixture.owner.token';authSamples.push(performance.now()-start);return allowed;},workspace:renderWorkspace});
 for(const [header,expected] of [['Bearer fixture.other.token',403],['',401],['Bearer fixture.owner.token',200]]){
  const res=response();await handler({method:'POST',headers:{origin,authorization:header},body:{mode:'workspace',nonce}},res);assert.equal(res.code,expected);if(expected!==200)assert.equal(res.body?.html,undefined);
 }
@@ -18,17 +20,20 @@ try{
  // Capture from startup: context-menu Fit can exhaust an earlier boundary before the All-range test.
  const earlierRequests=[];page.on('request',r=>{const u=new URL(r.url());if(u.pathname.endsWith('/XAUUSD/ohlc')&&u.searchParams.get('interval')==='5m'&&u.searchParams.has('to'))earlierRequests.push(r.url());});
  await page.route(origin+'/__private-chart-fixture',route=>route.fulfill({contentType:'text/html',body:'<!doctype html><iframe id="chartframe" sandbox="allow-scripts allow-popups" allowfullscreen style="width:1400px;height:840px;border:0"></iframe>'}));
- const captured=new Map(),requests=new Map();let failInterval=null,delayInterval=null;
+ const captured=new Map(),requests=new Map(),providerTimes=[],routeTimes=[];let failInterval=null,delayInterval=null;const ws={connections:0,receivedFrames:0,tickMessages:0,firstTick:null,lastTick:null,intervals:[],errors:0};let restQuotes=0;
+ page.on('websocket',socket=>{if(!socket.url().includes('biquote.io'))return;ws.connections++;socket.on('framereceived',({payload})=>{ws.receivedFrames++;for(const record of String(payload).split('\x1e')){try{const m=JSON.parse(record);if(m.target!=='ReceiveTick')continue;const now=performance.now();if(ws.lastTick!==null&&ws.intervals.length<10000)ws.intervals.push(now-ws.lastTick);ws.firstTick??=now;ws.lastTick=now;ws.tickMessages++;}catch{}}});socket.on('socketerror',()=>ws.errors++);});page.on('request',req=>{if(/biquote\.io\/api\//.test(req.url())&&/latest|quote/i.test(req.url()))restQuotes++;});
+ if(controlled){await page.route('https://biquote.io/hubs/tick**',r=>r.abort());await page.routeWebSocket('wss://biquote.io/**',socket=>socket.close());}
  await page.route('https://biquote.io/api/XAUUSD/ohlc?**',async route=>{
   const u=new URL(route.request().url()),interval=u.searchParams.get('interval');
-  if(u.searchParams.has('to'))return route.continue();
+  if(u.searchParams.has('to'))return controlled?route.fulfill({status:200,headers:{'access-control-allow-origin':'*'},json:{symbol:'XAUUSD',interval,bars:[]}}):route.continue();
   requests.set(interval,(requests.get(interval)||0)+1);
   if(interval===failInterval){await route.abort('failed').catch(()=>{});return;}
   if(interval===delayInterval)await new Promise(r=>setTimeout(r,800));
   try{
-   let data=captured.get(interval);
-   if(!data){const res=await route.fetch({timeout:12000,maxRetries:0});if(!res.ok())return route.fulfill({response:res});data=await res.json();assert.equal(data.symbol,'XAUUSD');assert.equal(data.interval,interval);assert.ok(data.bars?.length);captured.set(interval,data);}
-   await route.fulfill({status:200,headers:{'access-control-allow-origin':'*','content-type':'application/json'},json:data});
+   const routeStart=performance.now();let data=captured.get(interval);
+   if(controlled){data=replayResponses.get(interval);assert.ok(data,'missing recorded provider interval '+interval);captured.set(interval,data);await new Promise(r=>setTimeout(r,100));}
+   if(!data){const fetchStart=performance.now(),res=await route.fetch({timeout:12000,maxRetries:0});providerTimes.push({interval,ms:performance.now()-fetchStart});if(!res.ok())return route.fulfill({response:res});data=await res.json();assert.equal(data.symbol,'XAUUSD');assert.equal(data.interval,interval);assert.ok(data.bars?.length);captured.set(interval,data);}
+   await route.fulfill({status:200,headers:{'access-control-allow-origin':'*','content-type':'application/json'},json:data});routeTimes.push({interval,ms:performance.now()-routeStart});
   }catch(e){await route.abort('failed').catch(()=>{});}
  });
  await page.goto(origin+'/__private-chart-fixture');
@@ -55,7 +60,7 @@ try{
   const value=await ohlc.evaluate(e=>({...e.dataset}));assert.ok(Number.isSafeInteger(Number(value.time))&&Number(value.time)%width===0,'displayed OHLC boundary '+interval);assert.ok(Number(value.high)>=Math.max(Number(value.open),Number(value.close),Number(value.low)));
   return {first,available:Number(await hist.getAttribute('data-available')),mode:await display.getAttribute('data-mode'),firstRenderMs:Number(await display.getAttribute('data-first-render-ms')),renderMs:Number(await display.getAttribute('data-render-ms'))};
  }
- async function change(id,interval,width){const started=performance.now();await f.locator('button[data-resolution="'+id+'"]').click();const result=await waitSeries(id,interval,width);return {...result,ms:Math.round(performance.now()-started)};}
+ async function change(id,interval,width){const started=performance.now();await f.locator('button[data-resolution="'+id+'"]').click();const clicked=performance.now();const result=await waitSeries(id,interval,width);return {...result,clickMs:clicked-started,waitMs:performance.now()-clicked,ms:Math.round(performance.now()-started)};}
  const initial=await waitSeries(...resolutions[0]);
  // Background request follows initial paint and must not change the active series.
  await page.waitForTimeout(2400);assert.ok(captured.has('5m'),'idle M5 preload missing');assert.equal(await display.getAttribute('data-displayed-resolution'),'1');
@@ -73,5 +78,5 @@ try{
  failInterval='30m';await f.locator('button[data-resolution="30"]').click();await f.locator('button[data-resolution="1"]').click();await waitSeries('1','1m',60);await page.waitForTimeout(500);assert.equal(await display.getAttribute('data-displayed-resolution'),'1');failInterval=null;
  await f.locator('#indicators-open').click();assert.equal(await f.locator('.indicator-row').count(),1);assert.match(await f.locator('.indicator-row').innerText(),/SMA 20/);await f.locator('#indicator-dialog .dialog-close').click();
  assert.deepEqual(await page.evaluate(()=>window.fixtureRows),saved);assert.equal(await f.locator('body').getAttribute('data-theme'),'dark');assert.deepEqual(errors,[]);
- const phases=await area.evaluate(()=>globalThis.__fixtureChart.interactionMetrics());console.log('NATIVE_TIMEFRAME_SWITCH_ACCEPTANCE',JSON.stringify({initial,cold,cached,d1,preloaded,renderPhases:phases.resets,actualProviderIntervals:[...captured.keys()],requests:[...requests],drawingPreserved:true,indicatorPreserved:true,themePreserved:true,rapidStaleProtection:true,simulatedNetworkInterruption:true}));
+ const phases=await area.evaluate(()=>globalThis.__fixtureChart.interactionMetrics());if(recordFile&&!controlled)await writeFile(recordFile,JSON.stringify([...captured]),{mode:0o600});const sorted=ws.intervals.slice().sort((a,b)=>a-b);console.log('STREAM_TRANSPORT_OBSERVATION',JSON.stringify({controlled,webSocketConnections:ws.connections,receivedFrames:ws.receivedFrames,receiveTickMessages:ws.tickMessages,socketErrors:ws.errors,spanMs:ws.firstTick===null?0:ws.lastTick-ws.firstTick,interarrivalMedianMs:sorted.length?sorted[Math.floor(sorted.length/2)]:null,interarrivalP95Ms:sorted.length?sorted[Math.ceil(.95*sorted.length)-1]:null,restQuoteRequests:restQuotes,renderer:await area.evaluate(()=>globalThis.__fixtureChart.renderMetrics()),lastStatus:await f.locator('#status').innerText()}));console.log('NATIVE_TIMEFRAME_SWITCH_ACCEPTANCE',JSON.stringify({controlled,version:process.env.PSP_BASELINE_WORKSPACE?'baseline':'candidate',fixedHistoryDelayMs:controlled?100:null,providerTimes,routeTimes,fixtureAuthMs:authSamples,initial,cold,cached,d1,preloaded,renderPhases:phases.resets,actualProviderIntervals:[...captured.keys()],requests:[...requests],drawingPreserved:true,indicatorPreserved:true,themePreserved:true,rapidStaleProtection:true,simulatedNetworkInterruption:true}));
 }finally{await browser.close();}
