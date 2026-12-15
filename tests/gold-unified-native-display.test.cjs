@@ -81,3 +81,25 @@ test('65,000 genuine display-row fixture remains unique across pagination and li
  assert.equal(new Set(rows.map(r=>r.openTime)).size,rows.length);
  assert.match(html,/createFrameScheduler\(\{limit:65000/);
 });
+
+test('watchlist shares chart connection, never subscribes primary twice, filters unauthorized symbols and stale ticks',async()=>{
+ const start=html.indexOf('function createSharedWatchChannel('),end=html.indexOf('function createBiquoteStream(',start);
+ assert.ok(start>=0&&end>start);
+ const clock=()=>1704067200000;
+ const create=vm.runInNewContext(html.slice(start,end)+'\ncreateSharedWatchChannel',{normalizeTick:(raw,symbol)=>raw.symbol===symbol?raw:null,isFreshQuote:(q,now)=>q.time<=now&&now-q.time<=15000});
+ const channel=create({clock}),invocations=[],received=[],status=[];
+ const conn={invoke:async(method,names)=>invocations.push([method,Array.from(names)])};
+ channel.set(['XAUUSD','EURUSD','EURUSD','GBPUSD','UNAPPROVED'],q=>received.push(q),s=>status.push(s));
+ const handle=channel.attach(conn,'XAUUSD');await handle.sync();
+ assert.deepEqual(invocations,[['Subscribe',['EURUSD','GBPUSD']]]);
+ assert.equal(handle.tick({symbol:'EURUSD',time:clock(),mid:1.1,bid:1.09,ask:1.11}),true);
+ assert.equal(received.length,1);assert.equal(received[0].provider,'biquote');assert.equal(received[0].transport,'stream');
+ handle.tick({symbol:'EURUSD',time:clock()-1000,mid:1.2});handle.tick({symbol:'GBPUSD',time:clock()-20000,mid:1.3});handle.tick({symbol:'UNAPPROVED',time:clock(),mid:1});
+ assert.equal(received.length,1);
+ channel.set(['XAUUSD','GBPUSD'],q=>received.push(q),s=>status.push(s));await handle.sync();
+ assert.deepEqual(invocations.at(-1),['Unsubscribe',['EURUSD']]);
+ assert.equal(handle.tick({symbol:'EURUSD',time:clock(),mid:1.1}),false);
+ handle.reset();await handle.sync();assert.deepEqual(invocations.at(-1),['Subscribe',['GBPUSD']]);
+ handle.close();assert.equal(handle.tick({symbol:'GBPUSD',time:clock(),mid:1.2}),false);
+ const next=channel.attach(conn,'GBPUSD');await next.sync();assert.deepEqual(invocations.at(-1),['Subscribe',['XAUUSD']]);next.close();
+});
