@@ -29,6 +29,55 @@ test('unified Gold pagination, quote updates and date navigation are wired to th
  assert.match(html,/chart\.prependCandles\(next\)/);
  assert.match(html,/goldHistory:requestUnifiedGold/);
  assert.match(html,/chart\.updateCandle\(next\)/);
- assert.match(html,/function offerDeepHistory\(s,before\)\{if\(unified\(s\)\)return/);
+ assert.match(html,/function offerDeepHistory\(s,before\)\{if\(goldHistory&&s.symbol==='XAUUSD'&&goldTarget\(s.resolution\)\)return/);
  assert.doesNotMatch(html,/if\(shown&&valid\(\).*openGoldDeepHistory/);
+});
+
+const coreStart=html.indexOf("const intervals=Object.freeze(");
+const coreEnd=html.indexOf("function bar(row,interval)",coreStart);
+const engineStart=html.indexOf("function applyTick(previous,tick,resolution)");
+const engineEnd=html.indexOf("function reconcileHistory(previous",engineStart);
+assert.ok(coreStart>=0&&coreEnd>coreStart&&engineStart>=0&&engineEnd>engineStart);
+const calendar=vm.runInNewContext(html.slice(coreStart,coreEnd)+html.slice(engineStart,engineEnd)+"\n({candleStart,candleEnd,aggregateGoldNative,createIncrementalEngine})",{PSPMarketData:{TF:{W:'W1',M:'MN1'}}});
+const hour=3600000,day=24*hour,base=Date.UTC(2024,1,26);
+const nativeRow=(t,res='60',n=0,source='provider-a')=>({openTime:t,closeTime:t+(res==='D'?day:hour)-1,provider:'biquote',instrument:'BIQUOTE:XAUUSD',providerSymbol:'XAUUSD',symbol:'XAUUSD',resolution:res,priceBasis:'provider-ohlc',source,open:100+n,high:104+n,low:99+n,close:102+n,isOpen:false,providerClosed:true,partial:false});
+for(const [res,width] of [['120',2],['180',3],['360',6],['480',8],['720',12]]){
+ test(res+' aggregates genuine native hours and advances live tick within the same UTC bucket',()=>{
+  const rows=Array.from({length:width},(_,i)=>nativeRow(base+i*hour,'60',i));
+  const result=calendar.aggregateGoldNative(rows,res,base+width*hour);
+  assert.equal(result.length,1);assert.equal(result[0].open,100);assert.equal(result[0].high,103+width);assert.equal(result[0].low,99);assert.equal(result[0].close,101+width);
+  assert.equal(result[0].providerClosed,true);assert.equal(result[0].closeTime,base+width*hour-1);
+  const engine=calendar.createIncrementalEngine({symbol:'XAUUSD',resolution:res});engine.replace(result);
+  const t=base+width*hour+1234,q={provider:'biquote',instrument:'BIQUOTE:XAUUSD',providerSymbol:'XAUUSD',symbol:'XAUUSD',time:t,mid:230,bid:229,ask:231,marketState:'open'};
+  const next=engine.ingest(q);assert.equal(next.openTime,base+width*hour);assert.equal(next.closeTime,base+2*width*hour-1);assert.equal(next.close,230);assert.equal(next.isOpen,true);
+  assert.equal(engine.ingest({...q,time:t+1000,mid:231}).close,231);
+  const incomplete=calendar.aggregateGoldNative(rows.slice(1),res,base+width*hour);
+  assert.equal(incomplete[0].providerClosed,false);assert.equal(incomplete[0].partial,true);
+  assert.equal(calendar.aggregateGoldNative([rows[0],nativeRow(base+hour,'60',1,'other-source')],res,base+width*hour).length,0);
+ });
+}
+test('W1 starts Monday UTC; MN1 uses real month length and leap year, never a fixed 30-day bucket',()=>{
+ const sunday=Date.UTC(2024,1,25,23,59),monday=Date.UTC(2024,1,26);
+ assert.equal(calendar.candleStart(sunday,'W'),Date.UTC(2024,1,19));
+ assert.equal(calendar.candleStart(monday,'W'),monday);assert.equal(calendar.candleEnd(monday,'W'),Date.UTC(2024,2,4));
+ assert.equal(calendar.candleStart(Date.UTC(2024,1,29,23,59),'M'),Date.UTC(2024,1,1));
+ assert.equal(calendar.candleEnd(Date.UTC(2024,1,1),'M'),Date.UTC(2024,2,1));
+ assert.equal(calendar.candleEnd(Date.UTC(2025,11,1),'M'),Date.UTC(2026,0,1));
+ for(const res of ['W','M']){
+  const rows=[nativeRow(base,'D',0),nativeRow(base+day,'D',1)];
+  const result=calendar.aggregateGoldNative(rows,res,base+day+hour);
+  assert.equal(result.length,1);assert.equal(result[0].isOpen,true);assert.equal(result[0].providerClosed,false);
+  const engine=calendar.createIncrementalEngine({symbol:'XAUUSD',resolution:res});engine.replace(result);
+  const q={provider:'biquote',instrument:'BIQUOTE:XAUUSD',providerSymbol:'XAUUSD',symbol:'XAUUSD',time:base+day+hour,mid:220,marketState:'open'};
+  const next=engine.ingest(q);assert.equal(next.openTime,calendar.candleStart(q.time,res));assert.equal(next.close,220);
+  assert.equal(calendar.aggregateGoldNative(rows,res,calendar.candleEnd(next.openTime,res))[0].providerClosed,false);
+ }
+});
+test('65,000 genuine display-row fixture remains unique across pagination and live overlap',()=>{
+ const goldRows=Array.from({length:52000},(_,i)=>row(i,'owner-upload',100));
+ const live=Array.from({length:12000},(_,i)=>row(52000+i,'biquote',200));
+ const rows=combine({goldRows,rows:live});
+ assert.equal(rows.length,64000);assert.equal(rows[0],goldRows[0]);assert.equal(rows.at(-1),live.at(-1));
+ assert.equal(new Set(rows.map(r=>r.openTime)).size,rows.length);
+ assert.match(html,/createFrameScheduler\(\{limit:65000/);
 });
