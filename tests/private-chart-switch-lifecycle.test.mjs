@@ -21,7 +21,7 @@ function harness({nativeSeed=null,goldHistory=null,onDeepHistory=()=>{}}={}){
  const controller=ctx.controllerFactory({feed,chart,nativeSeed,goldHistory,onDeepHistory,now:()=>clock,onDisplay:d=>displays.push(d),onQuote:q=>quotes.push(q),onHistory:(state,c)=>histories.push({state,...c})});
  const flush=async()=>{for(let i=0;i<20;i++)await Promise.resolve();};
  const advance=async ms=>{clock+=ms;for(const [id,t] of [...timers])if(t.at<=clock){timers.delete(id);void t.fn();}await flush();};
- return {controller,requests,pending,subscriptions,paints,displays,quotes,histories,restored,viewport:v=>viewport=v,row,advance,flush,range:r=>rangeCb(r),hold:r=>hold=r,older:v=>olderHold=v,fail:r=>fail=r,block:v=>blocked=v,now:()=>clock};
+ return {controller,requests,pending,subscriptions,paints,displays,quotes,histories,restored,viewport:v=>viewport=v,row,advance,flush,range:r=>rangeCb(r),hold:r=>hold=r,older:v=>olderHold=v,fail:r=>fail=r,block:v=>blocked=v,now:()=>clock,jump:ms=>{clock+=ms;}};
 }
 test('bounded idle preload after active display; cached switch, expiry, global budget',async()=>{const h=harness();try{
  await h.controller.open('XAUUSD','1');assert.equal(h.requests.length,1);assert.equal(h.displays.at(-1).resolution,'1');const painted=h.paints.length;
@@ -84,10 +84,10 @@ test('Gold archives survive switching and 30-second native expiry while remainin
  try{
   await h.controller.open('XAUUSD','60');h.range({from:0,to:50});await h.advance(100);
   assert.equal(archiveCalls,1);const old=h.controller.candles()[0];assert.equal(old.provider,'owner-upload');
-  await h.controller.open('XAUUSD','240');await h.advance(31000);
+  await h.controller.open('XAUUSD','240');h.jump(31000);
   await h.controller.open('XAUUSD','60');assert.equal(h.displays.findLast(d=>d.mode!=='refresh').mode,'memory');
   assert.equal(h.controller.candles()[0].openTime,old.openTime);assert.equal(archiveCalls,1);
-  await h.controller.open('XAUUSD','240');await h.advance(121000);
+  await h.controller.open('XAUUSD','240');h.jump(121000);
   await h.controller.open('XAUUSD','60');assert.equal(h.displays.findLast(d=>d.mode!=='refresh').mode,'provider');
   assert.equal(h.controller.candles()[0].openTime,old.openTime);
   h.controller.suspend();await h.controller.open('XAUUSD','60');assert.equal(h.controller.candles()[0].provider,'biquote');
