@@ -7,6 +7,8 @@ on:
       - 'tests/history-dukascopy-gold-intake.test.mjs'
       - 'lib/history-provider-registry.mjs'
       - 'scripts/history-gold-capacity-plan.mjs'
+      - 'scripts/history-gold-capacity-candidates.mjs'
+      - 'tests/history-gold-capacity-candidates.test.mjs'
       - 'lib/history-gold-bulk-runner.mjs'
       - 'tests/history-gold-bulk-runner.test.mjs'
       - 'tests/history-gold-capacity-plan.test.mjs'
@@ -23,4 +25,4 @@ jobs:
         with:
           node-version: '22'
       - run: node --check scripts/prepare-dukascopy-gold-batches.mjs
-      - run: node --test tests/history-dukascopy-gold-intake.test.mjs tests/history-provider-registry.test.mjs tests/history-universal-import.test.mjs tests/history-gold-capacity-plan.test.mjs tests/history-gold-bulk-runner.test.mjs
+      - run: node --test tests/history-dukascopy-gold-intake.test.mjs tests/history-provider-registry.test.mjs tests/history-universal-import.test.mjs tests/history-gold-capacity-plan.test.mjs tests/history-gold-bulk-runner.test.mjs tests/history-gold-capacity-candidates.test.mjs
