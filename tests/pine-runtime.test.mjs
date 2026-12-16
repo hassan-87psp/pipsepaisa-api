@@ -7,7 +7,7 @@ const run=(s,inputs)=>p.run(p.compile(s),bars,inputs).plots.map(x=>x.points.map(
 test('v5 input, SMA, history, real numeric output',()=>{const s='//@version=5\nindicator("SMA", overlay=true)\nn = input.int(3, "Length", minval=1)\nplot(ta.sma(close,n), "MA", color.blue)\nplot(close[1], "Previous")';const [a,b]=run(s);assert.deepEqual(a.slice(0,5),[undefined,undefined,2,3,4]);assert.deepEqual(b.slice(0,3),[undefined,1,2]);assert.equal(run(s,{Length:2})[0][1],1.5);});
 test('v6 EMA, conditions, math and independent pane',()=>{const s='//@version=6\nindicator("Test")\nx = ta.ema(close, 3)\nplot(close > x ? math.abs(close - x) : 0)';assert.deepEqual(run(s)[0].slice(0,4),[0,.5,.75,.875]);assert.equal(p.run(p.compile(s),bars).overlay,false);});
 test('unsupported strategies, network access, loops, MTF and drawings fail closed',()=>{for(const s of ['strategy("x")','indicator("x")\nplot(request.security("X", "D", close))','indicator("x")\nplot(window.fetch("x"))','indicator("x")\nfor i = 0 to 3\n    plot(i)','indicator("x")\nline.new(0,1,2,3)'])assert.throws(()=>p.compile('//@version=6\n'+s),/unsupported|expected|only current-symbol/i);});
-test('budget and malformed source rejected',()=>{assert.throws(()=>p.compile('//@version=6\n'+'x'.repeat(17000)),/Identifier length limit/);assert.throws(()=>p.compile('//@version=6\n'+'x'.repeat(262145)),/runtime limit/);assert.throws(()=>p.compile('//@version=6\nindicator("x")\nplot(close[foo])'),/History index/);});
+test('budget and malformed source rejected',()=>{assert.throws(()=>p.compile('//@version=6\n'+'x'.repeat(17000)),/Identifier length limit/);assert.throws(()=>p.compile('//@version=6\n'+'x'.repeat(262145)),/runtime limit/);assert.throws(()=>p.compile('//@version=6\nindicator("x")\nplot(close[foo])'),/Unknown or unsupported variable/);});
 test('live last bar replacement and parameter changes calculate again',()=>{const c=p.compile('//@version=6\nindicator("Live", overlay=true)\nplot(ta.sma(close, 2))');const a=p.run(c,bars).plots[0].points.at(-1).value;const next=bars.map(x=>({...x}));next.at(-1).close=20;assert.equal(p.run(c,next).plots[0].points.at(-1).value,a+5);});
 test('WMA, ATR, RSI and cross calculation on deterministic candles',()=>{
  const [w,a,r,c]=run('//@version=6\nindicator("Math")\nplot(ta.wma(close,3))\nplot(ta.atr(3))\nplot(ta.rsi(close,3))\nplot(ta.crossover(close, 3) ? 1 : 0)');
@@ -197,4 +197,15 @@ test('UDT array fields retain typed object references and validate mutations',()
  const src='//@version=6\nindicator("Typed arrays")\ntype Item\n    float value\n    box region\ntype Bag\n    array<Item> items\nvar array<Item> list=array.new<Item>()\nvar Bag bag=Bag.new(list)\narray.push(bag.items,Item.new(close))\nitem=array.get(bag.items,0)\nitem.value := item.value+1\nplot(item.value)\nplot(array.size(list))';
  assert.deepEqual(run(src),[bars.map((b,i)=>bars[0].close+i+1),bars.map((b,i)=>i+1)]);
  assert.throws(()=>run(src.replace('Item.new(close)','close')),/Array value type mismatch/);
+});
+test('multi-statement functions with typed parameters and isolated local scopes',()=>{
+ const src='//@version=6\nindicator("Functions")\nmeasure(float x, float y) =>\n    sum=x+y\n    doubled=sum*2\n    doubled+1\nplot(measure(close,2))\nplot(measure(close,3))';
+ const expected=[bars.map(b=>(b.close+2)*2+1),bars.map(b=>(b.close+3)*2+1)];assert.deepEqual(run(src),expected);
+ assert.deepEqual(run(src.replace('plot(measure(close,2))','var float count=0\ncount := count+1\nplot(measure(close,2))')),expected);
+ assert.throws(()=>p.compile(src.replace('doubled+1','doubled+1\n    close')),/non-final return/);
+});
+test('dynamic history offsets respect causality and reject invalid indices',()=>{
+ const src='//@version=6\nindicator("History offsets")\nk=bar_index%3\nplot(close[k])';const expected=bars.map((b,i)=>bars[i-i%3].close);
+ assert.deepEqual(run(src)[0],expected);assert.deepEqual(run(src.replace('k=','var x=0\nx := x+1\nk='))[0],expected);
+ for(const k of ['-1','0.5','5001'])assert.throws(()=>run(src.replace('bar_index%3',k)),/History index/);
 });
