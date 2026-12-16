@@ -85,3 +85,43 @@ test('cross-symbol confirmed values, unavailable history and future prefix invar
  assert.throws(()=>p.run(program,chart),/Authorized symbol history unavailable/);
  assert.equal(calc(chart,foreign.filter(b=>b.time!==60))[2],undefined);
 });
+
+import {loadPineHistory} from '../lib/pine-history.mjs';
+const historyNow=Date.UTC(2026,11,16),historySymbol='EURUSD';
+function historyFixture(res,base,size=5600){
+ const width=base*1000,origin=Math.floor(historyNow/width)*width-size*width;
+ return Array.from({length:size+1},(_,i)=>({provider:'biquote',instrument:'BIQUOTE:EURUSD',symbol:historySymbol,resolution:res,priceBasis:'provider-ohlc',source:'test',openTime:origin+i*width,closeTime:origin+(i+1)*width-1,open:i+1,high:i+2,low:i+0.5,close:i+1,isOpen:i===size}));
+}
+for(const [tf,res,base] of [['1','1',60],['5','5',300],['60','60',3600],['D','D',86400]])test('Paginated cross-symbol '+tf+' numerical lookback, bounds and no future leakage',async()=>{
+ const all=historyFixture(res,base),calls=[];
+ const feed={candles:async(s,r,n,signal,range)=>{assert.equal(s,historySymbol);assert.equal(r,res);assert.ok(n<=1000);calls.push(range);return all.filter(x=>!range||x.openTime<range.before&&x.openTime>=range.before-range.span*base*1000).slice(-n);}};
+ const archive=async(anchor,r,n)=>{assert.equal(r,res);assert.ok(n<=1000);calls.push(anchor.openTime);return all.filter(x=>x.openTime<anchor.openTime).slice(-n);};
+ const args={feed,archiveOlder:archive,symbol:historySymbol,res,base,now:()=>historyNow};
+ const history=await loadPineHistory(args);assert.equal(history.raw.length,5000);assert.equal(history.raw.at(-1).close,5600);assert.equal(history.raw[0].close,601);assert.equal(calls.length,6);
+ const chart=all.slice(-1410,-1401).map(r=>({time:r.openTime/1000,open:r.open,high:r.high,low:r.low,close:r.close}));
+ const rows=history.raw.map(r=>({time:r.openTime/1000,open:r.open,high:r.high,low:r.low,close:r.close}));
+ const program=p.compile('//@version=6\nindicator("Paginated")\nplot(request.security("EURUSD", "'+tf+'", ta.sma(close, 500)))');
+ const calc=(bars,external)=>p.run(program,bars,{}, {securitySeries:new Map([[historySymbol+':'+tf,{rows:external,base}]])}).plots[0].points.map(x=>x.value);
+ const expected=chart.map(x=>{const i=rows.findIndex(y=>y.time===x.time);return rows[i-1].close-249.5;});
+ assert.deepEqual(calc(chart,rows),expected);
+ for(let n=2;n<=chart.length;n++)assert.deepEqual(calc(chart.slice(0,n),rows),expected.slice(0,n));
+ assert.ok(calc(chart,rows.slice(-1000)).every(x=>x===undefined));
+ const cached=await loadPineHistory({...args,previous:history,now:()=>historyNow+30001});assert.equal(cached.raw.length,5000);assert.equal(calls.length,7);
+});
+test('Pine pagination uses bounded REST fallback and stops at exhaustion',async()=>{
+ const all=historyFixture('1',60,2400),ranges=[];
+ const feed={candles:async(s,r,n,signal,range)=>{if(range)ranges.push(range);return all.filter(x=>!range||x.openTime<range.before&&x.openTime>=range.before-range.span*60000).slice(-n);}};
+ const args={feed,archiveOlder:async()=>[],symbol:historySymbol,res:'1',base:60,now:()=>historyNow};
+ const history=await loadPineHistory(args);assert.equal(history.raw.length,2400);assert.equal(ranges.length,3);assert.ok(ranges.every(r=>r.span===1000));assert.ok(ranges.every((r,i)=>!i||r.before<ranges[i-1].before));
+ await assert.rejects(loadPineHistory({...args,archiveOlder:async(anchor)=>[anchor]}),/boundary/);
+ await assert.rejects(loadPineHistory({...args,archiveOlder:async(anchor)=>[{...all[0],symbol:'GBPUSD'}]}),/identity/);
+ await assert.rejects(loadPineHistory({...args,archiveOlder:async()=>[{...all[0],source:'other'}]}),/source/);
+ const unavailable=await loadPineHistory({...args,feed:{candles:async(s,r,n,signal,range)=>{if(range)throw Error('Provider unavailable');return all.slice(-n);}}});assert.equal(unavailable.raw.length,999);
+});
+
+test('Pine pagination enforces eight older-page budget and excludes open/future bars',async()=>{
+ const all=historyFixture('1',60,6000);let calls=0;
+ const feed={candles:async(s,r,n,signal,range)=>{calls++;return range?all.filter(x=>x.openTime<range.before).slice(-1):[all.at(-3),all.at(-2),all.at(-1),{...all.at(-1),isOpen:false,openTime:historyNow+60000,closeTime:historyNow+119999}];}};
+ const history=await loadPineHistory({feed,symbol:historySymbol,res:'1',base:60,now:()=>historyNow});
+ assert.equal(calls,9);assert.equal(history.raw.length,10);assert.ok(history.raw.every(x=>x.closeTime<historyNow&&x.isOpen===false));
+});
