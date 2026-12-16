@@ -3,6 +3,9 @@ on:
   pull_request:
     paths:
       - 'lib/gold-deep-history.mjs'
+      - 'lib/ev-gold-private-archive.mjs'
+      - 'lib/ev-gold-private-gateway.mjs'
+      - 'tests/ev-gold-private-gateway.test.mjs'
       - 'lib/gold-history-gateway.mjs'
       - 'lib/gold-history-proxy.cjs'
       - 'lib/private-chart-access.cjs'
@@ -24,4 +27,4 @@ jobs:
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
         with:
           node-version: '22'
-      - run: node --test tests/gold-deep-history.test.mjs
+      - run: node --test tests/gold-deep-history.test.mjs tests/ev-gold-private-gateway.test.mjs
