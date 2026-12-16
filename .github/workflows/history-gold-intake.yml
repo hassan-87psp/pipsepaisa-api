@@ -1,0 +1,60 @@
+name: Gold history intake
+on:
+  pull_request:
+    paths:
+      - 'lib/history-dukascopy-gold-intake.mjs'
+      - 'scripts/prepare-dukascopy-gold-batches.mjs'
+      - 'tests/history-dukascopy-gold-intake.test.mjs'
+      - 'lib/history-provider-registry.mjs'
+      - 'scripts/history-gold-capacity-plan.mjs'
+      - 'scripts/history-gold-capacity-candidates.mjs'
+      - 'tests/history-gold-capacity-candidates.test.mjs'
+      - 'tests/history-integrated-rehearsal.sh'
+      - 'lib/history-gold-bulk-runner.mjs'
+      - 'tests/history-gold-bulk-runner.test.mjs'
+      - 'tests/history-gold-capacity-plan.test.mjs'
+      - '.github/workflows/history-gold-intake.yml'
+permissions:
+  contents: read
+jobs:
+  offline-tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: node --check scripts/prepare-dukascopy-gold-batches.mjs
+      - run: node --test tests/history-dukascopy-gold-intake.test.mjs tests/history-provider-registry.test.mjs tests/history-universal-import.test.mjs tests/history-gold-capacity-plan.test.mjs tests/history-gold-bulk-runner.test.mjs tests/history-gold-capacity-candidates.test.mjs
+
+  postgres-capacity-rehearsal:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      PGHOST: 127.0.0.1
+      PGPORT: 5432
+      PGDATABASE: history_fixture
+      PGUSER: postgres
+      PGPASSWORD: fixture-only
+      PG_CONTAINER: gold-capacity-fixture
+      GOLD_CAPACITY_FIXTURE: '1'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Start isolated PostgreSQL
+        run: |
+          docker run -d --name "$PG_CONTAINER" -e POSTGRES_PASSWORD=fixture-only -e POSTGRES_DB=history_fixture -p 127.0.0.1:5432:5432 postgres:17.6
+          for i in {1..30}; do
+            if docker exec "$PG_CONTAINER" pg_isready -U postgres -d history_fixture; then break; fi
+            sleep 1
+          done
+          command -v psql
+          psql -X -v ON_ERROR_STOP=1 -c 'SELECT 1'
+      - name: Run candidate SQL, concurrent writer and backup restore fixture
+        run: bash tests/history-integrated-rehearsal.sh
+      - name: Remove isolated database
+        if: always()
+        run: docker rm -f "$PG_CONTAINER" || true
