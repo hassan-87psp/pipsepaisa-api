@@ -6,7 +6,7 @@ const bars=Array.from({length:10},(_,i)=>({time:100+i,open:i+1,high:i+2,low:i,cl
 const run=(s,inputs)=>p.run(p.compile(s),bars,inputs).plots.map(x=>x.points.map(p=>p.value));
 test('v5 input, SMA, history, real numeric output',()=>{const s='//@version=5\nindicator("SMA", overlay=true)\nn = input.int(3, "Length", minval=1)\nplot(ta.sma(close,n), "MA", color.blue)\nplot(close[1], "Previous")';const [a,b]=run(s);assert.deepEqual(a.slice(0,5),[undefined,undefined,2,3,4]);assert.deepEqual(b.slice(0,3),[undefined,1,2]);assert.equal(run(s,{Length:2})[0][1],1.5);});
 test('v6 EMA, conditions, math and independent pane',()=>{const s='//@version=6\nindicator("Test")\nx = ta.ema(close, 3)\nplot(close > x ? math.abs(close - x) : 0)';assert.deepEqual(run(s)[0].slice(0,4),[0,.5,.75,.875]);assert.equal(p.run(p.compile(s),bars).overlay,false);});
-test('unsupported strategies, network access, loops, MTF and drawings fail closed',()=>{for(const s of ['strategy("x")','indicator("x")\nplot(request.security("X", "D", close))','indicator("x")\nplot(window.fetch("x"))','indicator("x")\nfor i = 0 to 3\n    plot(i)','indicator("x")\nline.new(0,1,2,3)'])assert.throws(()=>p.compile('//@version=6\n'+s),/unsupported|expected/i);});
+test('unsupported strategies, network access, loops, MTF and drawings fail closed',()=>{for(const s of ['strategy("x")','indicator("x")\nplot(request.security("X", "D", close))','indicator("x")\nplot(window.fetch("x"))','indicator("x")\nfor i = 0 to 3\n    plot(i)','indicator("x")\nline.new(0,1,2,3)'])assert.throws(()=>p.compile('//@version=6\n'+s),/unsupported|expected|only current-symbol/i);});
 test('budget and malformed source rejected',()=>{assert.throws(()=>p.compile('//@version=6\n'+'x'.repeat(17000)),/limit/);assert.throws(()=>p.compile('//@version=6\nindicator("x")\nplot(close[foo])'),/History index/);});
 test('live last bar replacement and parameter changes calculate again',()=>{const c=p.compile('//@version=6\nindicator("Live", overlay=true)\nplot(ta.sma(close, 2))');const a=p.run(c,bars).plots[0].points.at(-1).value;const next=bars.map(x=>({...x}));next.at(-1).close=20;assert.equal(p.run(c,next).plots[0].points.at(-1).value,a+5);});
 test('WMA, ATR, RSI and cross calculation on deterministic candles',()=>{
@@ -39,4 +39,13 @@ test('cross detects both directions and pivots appear only after confirmation',(
  assert.deepEqual(cross,[0,1,0,1,1,1]);
  assert.deepEqual(high,[undefined,undefined,3,undefined,undefined,2]);
  assert.deepEqual(low,[undefined,undefined,undefined,undefined,0,undefined]);
+});
+
+test('confirmed higher timeframe SMA and timeframe override never expose future candles',()=>{
+ const candles=Array.from({length:9},(_,i)=>({time:i*60,open:i+1,high:i+2,low:i,close:i+1}));
+ const program=p.compile('//@version=6\nindicator("HTF")\ntf = input.timeframe("2", "Timeframe")\nplot(request.security(syminfo.tickerid, tf, ta.sma(close, 2)))');
+ const values=(rows,inputs)=>p.run(program,rows,inputs).plots[0].points.map(x=>x.value);
+ assert.deepEqual(values(candles),[undefined,undefined,undefined,undefined,3,3,5,5,7]);
+ assert.deepEqual(values(candles,{Timeframe:"3"}),[undefined,undefined,undefined,undefined,undefined,undefined,4.5,4.5,4.5]);
+ for(let n=2;n<=candles.length;n++)assert.deepEqual(values(candles.slice(0,n)),values(candles).slice(0,n));
 });
