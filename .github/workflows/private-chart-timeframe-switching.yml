@@ -27,7 +27,7 @@ jobs:
         run: PSP_RECORD_FILE=/tmp/psp-history-comparison.json node tests/private-chart-timeframe-switching.mjs
       - name: Equal-input baseline and candidate comparison
         run: |
-          git show c9a948c51439601ac0ddac4d3622f12c2c81e244:api/private-chart.mjs > api/.perf-baseline.mjs
+          git show c9a948c51439601ac0ddac4d3622f12c2c81e244:api/private-chart.js > api/.perf-baseline.mjs
           PSP_REPLAY_FILE=/tmp/psp-history-comparison.json PSP_BASELINE_WORKSPACE=1 node tests/private-chart-timeframe-switching.mjs
           PSP_REPLAY_FILE=/tmp/psp-history-comparison.json node tests/private-chart-timeframe-switching.mjs
           rm -f /tmp/psp-history-comparison.json api/.perf-baseline.mjs
