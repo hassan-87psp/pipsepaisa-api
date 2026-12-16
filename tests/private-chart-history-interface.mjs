@@ -161,7 +161,7 @@ try{
   for(const theme of ['light','dark']){
    if(await f.locator('body').getAttribute('data-theme')!==theme)await toggleTheme();
    const d=await f.locator('body').evaluate(b=>({width:b.clientWidth,scroll:b.scrollWidth,toolbar:b.querySelector('.toolbar').getBoundingClientRect().height,rail:b.querySelector('.drawing-rail').getBoundingClientRect().width,chart:b.querySelector('#chart').clientWidth,icons:[...b.querySelectorAll('.toolbar button svg,.drawing-rail button svg')].filter(x=>x.getBoundingClientRect().width>0).every(x=>x.getAttribute('viewBox')==='0 0 24 24'),more:b.querySelector('#more-open').getBoundingClientRect().right}));
-   assert.ok(d.scroll<=d.width+1&&d.chart>0&&(width>720?d.toolbar===49:d.toolbar>=49&&d.toolbar<=104)&&d.icons&&d.more<=d.width+1,JSON.stringify({width,height,theme,...d}));
+   assert.ok(d.scroll<=d.width+1&&d.chart>0&&d.toolbar===42&&d.rail===(width>720?48:44)&&d.icons&&d.more<=d.width+1,JSON.stringify({width,height,theme,...d}));
    await page.screenshot({path:'history-interface-evidence/ui-'+width+'x'+height+'-'+theme+'.png'});
    if(width===1440){for(const [selector,name] of [['.toolbar','top-toolbar'],['.drawing-rail','left-rail'],['.right-rail','right-rail']])await f.locator(selector).screenshot({path:'history-interface-evidence/'+name+'-'+theme+'.png'});}
    visual.push({width,height,theme,...d});
