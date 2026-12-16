@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import vm from 'node:vm';
-import {renderWorkspace} from '../api/private-chart.js';
+import {renderWorkspace} from '../api/private-chart.mjs';
 // Exercise the exact shipped controller, not a parallel reimplementation.
 // All numbers below are synthetic fixtures for lifecycle tests only.
 function harness({archive=true,initialArchivePrefetch=false,initialCount=1}={}){

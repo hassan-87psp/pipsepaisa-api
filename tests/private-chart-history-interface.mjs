@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import {chromium} from 'playwright';
 import {mkdir} from 'node:fs/promises';
-import {renderWorkspace} from '../api/private-chart.js';
+import {renderWorkspace} from '../api/private-chart.mjs';
 import access from '../lib/private-chart-access.cjs';
 const {createHandler}=access;
 const nonce='fixture-owner-1234567890',origin='https://www.pipsepaisa.com';

@@ -1,6 +1,6 @@
 import './private-history-collector.test.mjs';
 import './private-history-archive.test.mjs';
-import test from 'node:test';import assert from 'node:assert/strict';import vm from 'node:vm';import {renderWorkspace} from '../api/private-chart.js';
+import test from 'node:test';import assert from 'node:assert/strict';import vm from 'node:vm';import {renderWorkspace} from '../api/private-chart.mjs';
 const h=renderWorkspace('https://www.pipsepaisa.com','test-nonce');const start=h.indexOf('const INDICATOR_DEFS='),end=h.indexOf('const trustedIndicators=new Map()',start);assert.ok(start>0&&end>start);const ctx=vm.runInNewContext(h.slice(start,end)+';({calculateIndicator,calculateIndicatorPlots,INDICATOR_DEFS,indicatorPlotDelta,latestSmaPoint})');const calc=ctx.calculateIndicator,plots=ctx.calculateIndicatorPlots;
 const rows=[1,2,3,7,5,8].map((close,i)=>({time:i+1,close,high:close+1,low:close-0.5}));const values=(a)=>Array.from(a,p=>p.value);const close=(a,b)=>assert.ok(Math.abs(a-b)<1e-9,a+' != '+b);
 test('SMA, EMA, WMA and Wilder RMA exact seeds, values and insufficient warmup',()=>{assert.deepEqual(values(calc(rows,'SMA',3)),[2,4,5,20/3]);assert.deepEqual(values(calc(rows,'EMA',3)),[2,4.5,4.75,6.375]);close(calc(rows,'WMA',3)[0].value,14/6);close(calc(rows,'RMA',3)[1].value,11/3);assert.equal(calc(rows,'SMA',7).length,0);assert.equal(calc(rows,'EMA',7).length,0);assert.equal(calc(rows,'EMA',3)[0].time,3);});

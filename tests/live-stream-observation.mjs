@@ -2,7 +2,7 @@
 // Authentication and storage are not exercised. Market closure or provider outage is reported, never simulated.
 import assert from 'node:assert/strict';
 import {chromium} from 'playwright';
-import {renderWorkspace} from '../api/private-chart.js';
+import {renderWorkspace} from '../api/private-chart.mjs';
 const origin='https://www.pipsepaisa.com',nonce='live-observation-1234567890',seconds=45;
 const browser=await chromium.launch({headless:true});
 try{

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import {chromium} from 'playwright';
 import {mkdir,readFile,writeFile} from 'node:fs/promises';
-const {renderWorkspace}=await import(process.env.PSP_BASELINE_WORKSPACE?'../api/.perf-baseline.mjs':'../api/private-chart.js');
+const {renderWorkspace}=await import(process.env.PSP_BASELINE_WORKSPACE?'../api/.perf-baseline.mjs':'../api/private-chart.mjs');
 const replayFile=process.env.PSP_REPLAY_FILE,recordFile=process.env.PSP_RECORD_FILE,controlled=!!replayFile;
 const replayResponses=controlled?new Map(JSON.parse(await readFile(replayFile,'utf8'))):null;
 import access from '../lib/private-chart-access.cjs';

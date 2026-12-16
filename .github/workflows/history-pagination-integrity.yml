@@ -2,7 +2,7 @@ name: Historical pagination integrity acceptance
 on:
   pull_request:
     paths:
-      - 'api/private-chart.js'
+      - 'api/private-chart.mjs'
       - 'tests/private-chart-pagination-integrity.test.mjs'
       - 'tests/private-chart-switch-lifecycle.test.mjs'
       - '.github/workflows/private-chart-pagination-integrity.test.yml'

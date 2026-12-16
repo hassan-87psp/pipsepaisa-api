@@ -25,7 +25,7 @@ test('protected route denies direct URL, guests, other accounts, forged origin a
  const res=mock();await createHandler({authorize:async()=>{throw Error('network')}})({method:'POST',headers:{authorization:'Bearer owner'},body:{mode:'check'}},res);assert.equal(res.code,503);
 });
 
-test('production route imports the same CommonJS authorization module',async()=>{const actual=require('../lib/private-chart-access.cjs');assert.equal(typeof actual.createHandler,'function');const route=await import('../api/private-chart.js');assert.equal(typeof route.default,'function');});
+test('production route imports the same CommonJS authorization module',async()=>{const actual=require('../lib/private-chart-access.cjs');assert.equal(typeof actual.createHandler,'function');const route=await import('../api/private-chart.mjs');assert.equal(typeof route.default,'function');});
 
 test('central RPC forwards the authorized user session, preserves owner capability and paginates all supported timeframes',async()=>{
  const {createHandler,createCentralRpc}=await load();let calls=0,seen=[];

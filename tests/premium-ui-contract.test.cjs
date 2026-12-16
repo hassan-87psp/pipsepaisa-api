@@ -2,7 +2,7 @@ const { test }=require('node:test');
 const assert=require('node:assert/strict');
 const {readFileSync}=require('node:fs');
 const {resolve}=require('node:path');
-const source=readFileSync(resolve(__dirname,'../api/private-chart.js'),'utf8');
+const source=readFileSync(resolve(__dirname,'../api/private-chart.mjs'),'utf8');
 const template=JSON.parse(source.slice(source.indexOf('const TEMPLATE=')+15,source.indexOf(';\nexport function renderWorkspace')));
 test('premium chrome retains all 71 drawing tools and protected render path',()=>{
  const types=new Set([...template.matchAll(/<button[^>]+data-drawing="([^"]+)"/g)].map(m=>m[1]));
