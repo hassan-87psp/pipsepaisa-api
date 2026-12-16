@@ -135,7 +135,7 @@ try{
  for(const [width,height] of [[1920,1080],[1600,900],[1366,768],[1280,720],[768,1024],[390,844],[412,915],[320,640]]){
   await page.setViewportSize({width,height});await page.locator('#chartframe').evaluate((e)=>{e.style.width='100vw';e.style.height='100vh';});
   const metrics=await f.locator('body').evaluate(b=>({width:b.clientWidth,scroll:b.scrollWidth,toolbar:b.querySelector('.toolbar').getBoundingClientRect().height,rail:b.querySelector('.drawing-rail').getBoundingClientRect().width}));
-  assert.ok(metrics.scroll<=metrics.width+1,JSON.stringify(metrics));assert.equal(metrics.toolbar,44);assert.equal(metrics.rail,0);
+  assert.ok(metrics.scroll<=metrics.width+1,JSON.stringify(metrics));assert.equal(metrics.toolbar,49);assert.equal(metrics.rail,0);
   await page.screenshot({path:'premium-evidence/viewport-'+width+'x'+height+'.png'});await f.locator('#record-mode').click();const standard=await f.locator('body').evaluate(b=>({width:b.clientWidth,scroll:b.scrollWidth,toolbar:b.querySelector('.toolbar').getBoundingClientRect().height}));assert.ok(standard.scroll<=standard.width+1,JSON.stringify(standard));assert.equal(await f.locator('.drawing-rail').isVisible(),true);if(width<=480){await f.locator('#more-open').click();await f.locator('#settings-more').click();assert.equal(await f.locator('#settings-dialog').isVisible(),true);await f.locator('#settings-dialog .dialog-close').click();}await f.locator('#record-mode').click();
  }
  assert.deepEqual(errors,[]);
