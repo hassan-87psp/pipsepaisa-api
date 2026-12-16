@@ -1,0 +1,36 @@
+const { test }=require('node:test');
+const assert=require('node:assert/strict');
+const {readFileSync}=require('node:fs');
+const {resolve}=require('node:path');
+const source=readFileSync(resolve(__dirname,'../api/private-chart.js'),'utf8');
+const template=JSON.parse(source.slice(source.indexOf('const TEMPLATE=')+15,source.indexOf(';\nexport function renderWorkspace')));
+test('premium chrome retains all 71 drawing tools and protected render path',()=>{
+ const types=new Set([...template.matchAll(/<button[^>]+data-drawing="([^"]+)"/g)].map(m=>m[1]));
+ assert.equal(types.size,71);
+ for(const id of ['symbol-open','compare-top','interval-open','chart-type-open','indicators-open','study-templates-top','alerts-top','replay-top','draw-undo','draw-redo','layout-open','quick-search-top','settings-open','chart-theme','record-mode','chart-fullscreen','capture-top','more-open','draw-cancel','watch-open','tree-open','calendar-open','favorite-toolbar','drawing-floating','range-bar']) assert.ok(template.includes('id="'+id+'"'),id);
+ assert.ok(source.includes('createHandler({workspace:renderWorkspace'));
+ for(const token of ['__DRAW_NONCE__','__CSP_NONCE__','__PARENT_ORIGIN__']) assert.ok(source.includes(token));
+});
+test('premium chart remains responsive, independently styled and carries all indicator definitions',()=>{
+ assert.match(template,/--rail:48px/);
+ assert.match(template,/@media\(max-width:720px\)/);
+ assert.match(template,/@media\(pointer:coarse\)/);
+ assert.match(template,/data-theme=dark/);
+ const defs=template.match(/const INDICATOR_DEFS=Object\.freeze\((\{[^\n]+?\})\);/);
+ assert.ok(defs);
+ assert.equal(Object.keys(JSON.parse(defs[1])).length,36);
+});
+test('workspace stylesheet stays consolidated with one token source and no repeated selector blocks',()=>{
+ const css=template.slice(template.indexOf('<style>')+7,template.indexOf('</style>'));
+ assert.ok(css.length<32000,'stylesheet grew to '+css.length);
+ assert.equal((css.match(/--toolbar-h:42px/g)||[]).length,1);assert.equal((css.match(/--accent:/g)||[]).length,2);
+ const seen=new Map();let context='';
+ for(const line of css.split('\n')){if(line.startsWith('@media')){context=line;continue;}if(line==='}'){context='';continue;}const m=/^([^{]+)\{(.+)\}$/.exec(line);if(!m)continue;
+  for(const prop of m[2].split(';').map(d=>d.split(':')[0])){const key=context+m[1]+'|'+prop;assert.ok(!seen.has(key),'repeated declaration '+key);seen.set(key,true);}}
+ assert.ok(seen.size>500);
+});
+test('stream retry is never abandoned and initial density follows pane width',()=>{
+ assert.doesNotMatch(template,/s\.failures>=4/);assert.match(template,/Math\.min\(60000,/);assert.match(template,/silent&&\(s\.marketClosed\|\|s\.silentRetries>=4\)/);
+ assert.match(template,/function recentDensity\(\)/);assert.doesNotMatch(template,/fitRecent\(count=110\)/);
+ assert.ok(template.length<540000,'protected response headroom');
+});
