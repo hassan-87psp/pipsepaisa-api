@@ -185,3 +185,16 @@ test('explicit UTC timestamp calendar and string forms are deterministic across 
  assert.deepEqual(run(src.replace('plot(timestamp("UTC+8"','var x=0\nx := x+1\nplot(timestamp("UTC+8"')),[expected,expected]);
  assert.throws(()=>run(src.replace('UTC+8','Asia/Kuala_Lumpur')),/Unsupported timestamp timezone/);
 });
+test('UDT constructors, nested fields, reference alias mutation, distinct instances, deterministic replay',()=>{
+ const src='//@version=6\nindicator("Objects")\ntype Counter\n    float value=2\n    int hits=0\ntype Holder\n    Counter inner\nvar Counter obj=Counter.new(hits=3)\nvar Holder holder=Holder.new(obj)\nvar Counter distinct=Counter.new(10)\nalias=holder.inner\nalias.value := alias.value+close\nobj.hits := obj.hits+1\nplot(holder.inner.value)\nplot(obj.hits)\nplot(distinct.value)';
+ let total=2; const expected=[bars.map(b=>total+=b.close),bars.map((b,i)=>4+i),bars.map(()=>10)];assert.deepEqual(run(src),expected);
+ for(let n=1;n<=bars.length;n++)assert.deepEqual(p.run(p.compile(src),bars.slice(0,n)).plots.map(x=>x.points.map(y=>y.value)),expected.map(x=>x.slice(0,n)));
+ assert.throws(()=>run(src.replace('alias.value+close','"bad"')),/Object field type mismatch/);
+ assert.throws(()=>run(src.replace('holder.inner.value','holder.inner.unknown')),/Unknown object field/);
+ assert.throws(()=>p.compile(src.replace('Counter.new(hits=3)','Counter.new(2, value=3)')),/Duplicate constructor/);
+});
+test('UDT array fields retain typed object references and validate mutations',()=>{
+ const src='//@version=6\nindicator("Typed arrays")\ntype Item\n    float value\n    box region\ntype Bag\n    array<Item> items\nvar array<Item> list=array.new<Item>()\nvar Bag bag=Bag.new(list)\narray.push(bag.items,Item.new(close))\nitem=array.get(bag.items,0)\nitem.value := item.value+1\nplot(item.value)\nplot(array.size(list))';
+ assert.deepEqual(run(src),[bars.map((b,i)=>bars[0].close+i+1),bars.map((b,i)=>i+1)]);
+ assert.throws(()=>run(src.replace('Item.new(close)','close')),/Array value type mismatch/);
+});
