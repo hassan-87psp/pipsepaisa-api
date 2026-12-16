@@ -49,3 +49,14 @@ test('confirmed higher timeframe SMA and timeframe override never expose future 
  assert.deepEqual(values(candles,{Timeframe:"3"}),[undefined,undefined,undefined,undefined,undefined,undefined,4.5,4.5,4.5]);
  for(let n=2;n<=candles.length;n++)assert.deepEqual(values(candles.slice(0,n)),values(candles).slice(0,n));
 });
+
+test('calendar weekly and monthly OHLC, year transition, gaps and confirmed mapping',()=>{
+ const start=Date.UTC(2026,11,1)/1000, candles=Array.from({length:64},(_,i)=>({time:start+i*86400,open:i+1,high:i+3,low:i,close:i+2}));
+ const program=p.compile('//@version=6\nindicator("Calendar")\ntf = input.timeframe("M", "TF")\nplot(request.security(syminfo.tickerid, tf, open))\nplot(request.security(syminfo.tickerid, tf, high))\nplot(request.security(syminfo.tickerid, tf, low))\nplot(request.security(syminfo.tickerid, tf, close))');
+ const values=(rows,tf)=>p.run(program,rows,{TF:tf}).plots.map(p=>p.points.map(x=>x.value));
+ const at=(v,i)=>v.map(p=>p[i]);const m=values(candles,"M"),w=values(candles,"W");
+ assert.deepEqual(at(m,30),[undefined,undefined,undefined,undefined]);assert.deepEqual(at(m,31),[1,33,0,32]);assert.deepEqual(at(m,62),[32,64,31,63]);
+ assert.deepEqual(at(w,6),[undefined,undefined,undefined,undefined]);assert.deepEqual(at(w,13),[7,15,6,14]);assert.deepEqual(at(w,34),[28,36,27,35]);
+ for(const tf of ["W","M"])for(const n of [15,31,32,40,62,63])assert.deepEqual(values(candles.slice(0,n),tf),values(candles,tf).map(p=>p.slice(0,n)));
+ const gap=candles.filter((_,i)=>i!==10);assert.deepEqual(at(values(gap,"M"),30),[undefined,undefined,undefined,undefined]);assert.deepEqual(at(values(gap,"W"),12),[undefined,undefined,undefined,undefined]);
+});
