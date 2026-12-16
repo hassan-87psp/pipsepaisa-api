@@ -170,3 +170,18 @@ test('explicit max_bars_back declarations use the existing bounded full-series h
  assert.throws(()=>p.compile(src.replace('close,5000','close,5001')),/constant integer/);
  assert.throws(()=>p.compile(src.replace('max_bars_back=5000','max_bars_back=5001')),/integer 0–5000/);
 });
+test('Pine computed colors, transparency and stateful plot colors affect actual line points',()=>{
+ const base='//@version=6\nindicator("Colors")\nc=close>5?color.rgb(255,0,0,50):color.new(color.blue,25)\nplot(close,color=c)';
+ const expected=bars.map(b=>b.close>5?'#ff000080':'#2962ffbf');
+ for(const src of [base,base.replace('c=','var float count=0\ncount := count+1\nc=')]){
+ const result=p.run(p.compile(src),bars);assert.deepEqual(result.plots[0].points.map(x=>x.color),expected);
+ assert.throws(()=>p.run(p.compile(src.replace('255,0,0','256,0,0')),bars),/Color channels/);
+ }
+});
+test('explicit UTC timestamp calendar and string forms are deterministic across runtime modes',()=>{
+ const src='//@version=6\nindicator("Timestamp")\nplot(timestamp("UTC+8",2026,12,16,8,0))\nplot(timestamp("2026-12-16T00:00:00"))';
+ const expected=bars.map(()=>Date.UTC(2026,11,16));
+ assert.deepEqual(run(src),[expected,expected]);
+ assert.deepEqual(run(src.replace('plot(timestamp("UTC+8"','var x=0\nx := x+1\nplot(timestamp("UTC+8"')),[expected,expected]);
+ assert.throws(()=>run(src.replace('UTC+8','Asia/Kuala_Lumpur')),/Unsupported timestamp timezone/);
+});
