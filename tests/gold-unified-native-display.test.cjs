@@ -3,7 +3,7 @@ const assert=require('node:assert/strict');
 const fs=require('node:fs');
 const path=require('node:path');
 const vm=require('node:vm');
-const source=fs.readFileSync(path.join(__dirname,'../api/private-chart.js'),'utf8');
+const source=fs.readFileSync(path.join(__dirname,'../api/private-chart.mjs'),'utf8');
 const line=source.split('\n').find(s=>s.startsWith('const TEMPLATE='));
 const html=JSON.parse(line.slice(15,-1));
 const merge=html.split('\n').find(s=>s.trim().startsWith('function combined(s,live=s.rows)'));

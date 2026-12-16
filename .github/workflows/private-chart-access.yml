@@ -2,7 +2,7 @@ name: Private chart server authorization
 on:
   pull_request:
     paths:
-      - 'api/private-chart.js'
+      - 'api/private-chart.mjs'
       - 'lib/private-chart-access.mjs'
       - 'lib/private-chart-access.cjs'
       - 'tests/private-chart-access.test.cjs'
@@ -22,7 +22,7 @@ on:
   push:
     branches: [main]
     paths:
-      - 'api/private-chart.js'
+      - 'api/private-chart.mjs'
       - 'lib/private-chart-access.mjs'
       - 'lib/private-chart-access.cjs'
       - 'tests/private-chart-access.test.cjs'
@@ -53,7 +53,7 @@ jobs:
         with:
           node-version: '22'
       - run: node scripts/pine-compatibility.mjs --check
-      - run: node --test tests/pine-runtime.test.mjs tests/pine-engine.test.mjs tests/premium-ui-contract.test.cjs tests/gold-unified-native-display.test.cjs tests/private-chart-access.test.cjs tests/trusted-indicators.test.mjs tests/private-history-archive.test.mjs tests/private-history-collector.test.mjs tests/kraken-spot-candidate.test.mjs
+      - run: node --test tests/pine-runtime.test.mjs tests/pine-engine.test.mjs tests/premium-ui-contract.test.cjs tests/vercel-function-modules.test.cjs tests/gold-unified-native-display.test.cjs tests/private-chart-access.test.cjs tests/trusted-indicators.test.mjs tests/private-history-archive.test.mjs tests/private-history-collector.test.mjs tests/kraken-spot-candidate.test.mjs
       - run: npm install --no-save --ignore-scripts --no-audit --no-fund playwright@1.51.1
       - run: npx playwright install --with-deps chromium
       - run: node tests/private-chart-browser.mjs

@@ -2,7 +2,7 @@ name: Historical interface and date navigation acceptance
 on:
   pull_request:
     paths:
-      - 'api/private-chart.js'
+      - 'api/private-chart.mjs'
       - 'tests/private-chart-history-interface.mjs'
       - 'tests/private-chart-switch-lifecycle.test.mjs'
       - '.github/workflows/private-chart-history-interface.yml'

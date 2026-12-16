@@ -2,7 +2,7 @@ name: Native symbol switching acceptance
 on:
   pull_request:
     paths:
-      - 'api/private-chart.js'
+      - 'api/private-chart.mjs'
       - 'tests/private-chart-symbol-switching.mjs'
       - 'tests/private-chart-switch-lifecycle.test.mjs'
       - '.github/workflows/private-chart-symbol-switching.yml'

@@ -2,7 +2,7 @@ name: Primary progressive historical loading acceptance
 on:
   pull_request:
     paths:
-      - 'api/private-chart.js'
+      - 'api/private-chart.mjs'
       - 'tests/private-chart-progressive-loading.mjs'
       - 'tests/private-chart-switch-lifecycle.test.mjs'
       - '.github/workflows/private-chart-progressive-loading.yml'

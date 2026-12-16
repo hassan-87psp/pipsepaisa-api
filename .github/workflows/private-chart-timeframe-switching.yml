@@ -2,7 +2,7 @@ name: Native timeframe switching acceptance
 on:
   pull_request:
     paths:
-      - 'api/private-chart.js'
+      - 'api/private-chart.mjs'
       - 'tests/private-chart-timeframe-switching.mjs'
       - 'tests/private-chart-switch-lifecycle.test.mjs'
       - '.github/workflows/private-chart-timeframe-switching.yml'
