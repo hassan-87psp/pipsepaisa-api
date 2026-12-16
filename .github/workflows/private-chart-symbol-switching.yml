@@ -20,5 +20,13 @@ jobs:
         with:
           node-version: '22'
       - run: npm install --no-save --ignore-scripts --no-audit --no-fund playwright@1.51.1
+      - name: Disable unrelated Microsoft package source on ephemeral runner
+        run: |
+          for file in /etc/apt/sources.list.d/*.list /etc/apt/sources.list.d/*.sources; do
+            [ -f "$file" ] || continue
+            if grep -q 'https://packages.microsoft.com/ubuntu/24.04/prod' "$file"; then
+              sudo mv "$file" "$file.disabled"
+            fi
+          done
       - run: npx playwright install --with-deps chromium
       - run: node tests/private-chart-symbol-switching.mjs
