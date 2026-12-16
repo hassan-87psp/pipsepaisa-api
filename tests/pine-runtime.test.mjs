@@ -13,3 +13,21 @@ test('WMA, ATR, RSI and cross calculation on deterministic candles',()=>{
  const [w,a,r,c]=run('//@version=6\nindicator("Math")\nplot(ta.wma(close,3))\nplot(ta.atr(3))\nplot(ta.rsi(close,3))\nplot(ta.crossover(close, 3) ? 1 : 0)');
  assert.equal(w[2],14/6);assert.equal(a[2],2);assert.equal(r[3],100);assert.equal(c[3],1);assert.equal(c[4],0);
 });
+test('expression functions, array access and aggregates are generic per bar',()=>{
+ const [a,b]=run('//@version=6\nindicator("Functions")\nspread(x,y) => (x-y)/2\nv = array.from(high, low, close)\nplot(spread(array.get(v,0),array.get(v,1)))\nplot(array.avg(v))');
+ assert.deepEqual(a.slice(0,3),[1,1,1]);assert.deepEqual(b.slice(0,3),[1,2,3]);
+ assert.throws(()=>run('//@version=5\nindicator("Bounds")\na = array.from(close)\nplot(array.get(a,1))'),/out of bounds/);
+});
+test('strategy next-bar fills, realized P/L, open P/L and last-bar exclusion',()=>{
+ const source='//@version=6\nstrategy("Independent Strategy", initial_capital=1000)\nif bar_index == 1\n    strategy.entry("L", strategy.long, qty=2)\nif bar_index == 4\n    strategy.close("L")\nif bar_index == 5\n    strategy.entry("S", strategy.short)\nif bar_index == 8\n    strategy.close("S")';
+ const r=p.run(p.compile(source),bars).strategy;
+ assert.equal(r.closedTrades,1);assert.equal(r.netProfit,6);assert.equal(r.openProfit,-2);assert.equal(r.equity,1004);assert.deepEqual(r.fills.map(x=>[x.kind,x.time,x.price]),[['long',102,3],['exit',105,6],['short',106,7]]);
+ assert.equal(r.evaluatedBars,9);assert.equal(r.openPosition,-1);
+});
+test('alertcondition reports historical confirmed-bar matches, not notification delivery',()=>{
+ const r=p.run(p.compile('//@version=5\nindicator("Alerts")\nalertcondition(close > 7, "High","Condition")'),bars);
+ assert.deepEqual(r.alerts,[{title:'High',message:'Condition',count:2,last:108}]);
+});
+test('unsupported stateful arrays, recursive functions and order parameters fail closed',()=>{
+ for(const s of ['indicator("x")\nx = array.from(close)\narray.push(x, close)\nplot(close)','indicator("x")\nf(x) => f(x)\nplot(f(close))','strategy("x", commission_value=2)\nstrategy.entry("L",strategy.long)'])assert.throws(()=>p.compile('//@version=6\n'+s),/unsupported/i);
+});
