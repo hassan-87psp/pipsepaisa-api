@@ -141,7 +141,7 @@ test('strategy state, trade queries and realtime recalculation agree with a full
  assert.ok(a.strategy.closedTrades>5);assert.deepEqual(b.strategy.trades,a.strategy.trades);assert.equal(b.strategy.netProfit,a.strategy.netProfit);assert.deepEqual(b.strategy.equityCurve,a.strategy.equityCurve);assert.ok(Math.abs(a.strategy.trades.reduce((x,t)=>x+t.profit,0)-a.strategy.netProfit)<1e-9);assert.equal(a.strategy.evaluatedBars,299);
 });
 test('resource exhaustion, hostile names and unbounded allocation are contained',()=>{
- const tight={timeLimit:400};assert.throws(()=>p.run(p.compile(v6+'x=0\nwhile true\n    x+=1\nplot(x)'),bars,{},tight),/Execution (time )?limit/);
+ const tight={timeLimit:400};assert.throws(()=>p.run(p.compile(v6+'x=0\nwhile true\n    x+=1\nplot(x)'),bars,{},tight),/Line 4, column 1: Execution (time )?limit/);
  assert.throws(()=>p.run(p.compile(v6+'for i=0 to 100000000\n    a=array.new<float>(100000,1)\nplot(close)'),bars,{},{timeLimit:5000}),/Memory limit|Execution/);
  assert.throws(()=>p.run(p.compile(v6+'var a=array.new<float>()\nfor i=0 to 200000\n    a.push(i)\nplot(a.size())'),bars),/Array size limit/);
  for(const s of ['plot(constructor)','plot(close.__proto__)','x=array.new<float>()\nplot(x.constructor)','plot(fetch("x"))','plot(eval("1"))','plot(process.env)','plot(document.cookie)','plot(localStorage.getItem("x"))'])assert.throws(()=>p.compile(v6+s),/Unknown|Unsupported|no field/,s);
