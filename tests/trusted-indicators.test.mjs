@@ -230,11 +230,12 @@ test('OHLC frame readout coalesces 6000 updates into 60 latest-value paints and 
 test('pointAt uses indexed candle access instead of cloning all history and preserves out-of-range magnet semantics',()=>{
  const start=h.indexOf('function pointAt(x,y,magnet=false)'),end=h.indexOf('function theme(dark)',start);assert.ok(start>0&&end>start);
  const rows=[{time:100,open:10,high:12,low:9,close:11},{time:160,open:11,high:13,low:10,close:12},{time:220,open:12,high:14,low:11,close:13}];
- const point=vm.runInNewContext(h.slice(start,end)+';pointAt',{paneBounds:()=>({width:100,height:100}),frames:{size:()=>rows.length,at:i=>rows.at(i),snapshot:()=>{throw Error('history clone forbidden');}},chart:{timeScale:()=>({getVisibleLogicalRange:()=>({from:0,to:3}),coordinateToLogical:x=>x/10-1})},candleSeries:{coordinateToPrice:y=>y,priceToCoordinate:p=>p}});
+ let spacing=10;const point=vm.runInNewContext(h.slice(start,end)+';pointAt',{paneBounds:()=>({width:100,height:100}),frames:{size:()=>rows.length,at:i=>rows.at(i),snapshot:()=>{throw Error('history clone forbidden');}},chart:{timeScale:()=>({getVisibleLogicalRange:()=>({from:0,to:3}),coordinateToLogical:x=>x/spacing-1,logicalToCoordinate:i=>(i+1)*spacing})},candleSeries:{coordinateToPrice:y=>y,priceToCoordinate:p=>p}});
  assert.equal(point(15,20).time,130);assert.equal(point(15,20).price,20);
  assert.equal(point(20,12,true).price,12);assert.equal(point(20,12,true).time,160);
  assert.equal(point(0,12,true).time,40);assert.equal(point(0,12,true).price,12);
  assert.equal(point(-1,12),null);
+ spacing=40;assert.equal(point(60,12,true).time,130,'weak magnet must not jump horizontally across a wide gap');assert.equal(point(60,12,2).time,160,'strong magnet snaps to nearest bar');
 });
 
 
