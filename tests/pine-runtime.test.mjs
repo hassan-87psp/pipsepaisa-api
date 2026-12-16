@@ -60,3 +60,17 @@ test('calendar weekly and monthly OHLC, year transition, gaps and confirmed mapp
  for(const tf of ["W","M"])for(const n of [15,31,32,40,62,63])assert.deepEqual(values(candles.slice(0,n),tf),values(candles,tf).map(p=>p.slice(0,n)));
  const gap=candles.filter((_,i)=>i!==10);assert.deepEqual(at(values(gap,"M"),30),[undefined,undefined,undefined,undefined]);assert.deepEqual(at(values(gap,"W"),12),[undefined,undefined,undefined,undefined]);
 });
+
+test('Forex and XAUUSD explicit session closures versus missing active candles',()=>{
+ const start=Date.UTC(2027,0,4)/1000, hour=3600, end=start+7*86400;
+ const program=p.compile('//@version=6\nindicator("Session")\nplot(request.security(syminfo.tickerid, "W", close))');
+ for(const symbol of ['EURUSD','XAUUSD']){
+ const closedIntervals=[[start+4*86400+22*hour,end]];
+ if(symbol==='XAUUSD')for(let d=0;d<4;d++)closedIntervals.push([start+d*86400+22*hour,start+d*86400+23*hour]);
+ const rows=Array.from({length:169},(_,i)=>({time:start+i*hour,open:i,high:i+1,low:i-1,close:i})).filter(b=>!closedIntervals.some(([a,z])=>b.time>=a&&b.time<z));
+ const calc=(bars,schedule)=>p.run(program,bars,{},schedule?{tradingSchedule:{closedIntervals}}:{}).plots[0].points;
+ assert.equal(calc(rows,true).at(-1).value,117);assert.equal(calc(rows,false).at(-1).value,undefined);
+ assert.equal(calc(rows.filter(b=>b.time!==start+10*hour),true).at(-1).value,undefined);
+ assert.ok(calc(rows.slice(0,-1),true).every(x=>x.value===undefined));
+ }
+});
