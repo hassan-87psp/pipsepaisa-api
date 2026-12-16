@@ -29,7 +29,7 @@ test('alertcondition reports historical confirmed-bar matches, not notification 
  assert.deepEqual(r.alerts,[{title:'High',message:'Condition',count:2,last:108}]);
 });
 test('unsupported stateful arrays, recursive functions and order parameters fail closed',()=>{
- for(const s of ['indicator("x")\nx = array.from(close)\narray.push(x, close)\nplot(ta.sma(close,2))','indicator("x")\nf(x) => f(x)\nplot(f(close))','strategy("x", commission_value=2)\nstrategy.entry("L",strategy.long)'])assert.throws(()=>p.compile('//@version=6\n'+s),/unsupported/i);
+ for(const s of ['indicator("x")\nx = array.from(close)\narray.push(x, close)\nplot(ta.rsi(close,2))','indicator("x")\nf(x) => f(x)\nplot(f(close))','strategy("x", commission_value=2)\nstrategy.entry("L",strategy.long)'])assert.throws(()=>p.compile('//@version=6\n'+s),/unsupported/i);
 });
 
 test('cross detects both directions and pivots appear only after confirmation',()=>{
@@ -149,6 +149,24 @@ test('bounded generic Pine string operations and invalid substring diagnostics',
 
 test('explicit behind_chart metadata and bounded declaration object limits',()=>{const src='//@version=6\nindicator("Layer",overlay=true,behind_chart=true,max_lines_count=50)\nplot(close)';assert.equal(p.run(p.compile(src),bars).behindChart,true);assert.equal(p.run(p.compile(src.replace('behind_chart=true','behind_chart=false')),bars).behindChart,false);assert.throws(()=>p.compile(src.replace('behind_chart=true','behind_chart=1')),/constant boolean/);assert.throws(()=>p.compile(src.replace('max_lines_count=50','max_lines_count=501')),/integer 1–500/);});
 test('state variables reassignment and conditional updates replay deterministically',()=>{const src='//@version=6\nindicator("State")\nvar float total=0\ntotal := total + close\nif close>5\n    total := total + 1\nplot(total)';const result=run(src)[0];assert.equal(result[0],bars[0].close);assert.equal(result.at(-1),bars.reduce((v,b)=>v+b.close+(b.close>5?1:0),0));for(let n=1;n<=bars.length;n++){const actual=p.run(p.compile(src),bars.slice(0,n)).plots[0].points.map(x=>x.value);assert.deepEqual(actual,result.slice(0,n));}});
-test('persistent array mutations and bounds across bars',()=>{const src='//@version=6\nindicator("Array")\nvar float[] a=array.new_float()\narray.push(a,close)\narray.set(a,0,close*2)\nplot(array.get(a,0))\nplot(array.size(a))\narray.clear(a)';const out=run(src);assert.deepEqual(out[0],bars.map(b=>b.close*2));assert.deepEqual(out[1],bars.map(()=>1));assert.throws(()=>run(src.replace('array.get(a,0)','array.get(a,99)')),/index out of bounds/);assert.throws(()=>run(src.replace('array.push(a,close)','array.push(a,"bad")')),/type mismatch/);assert.throws(()=>p.compile(src.replace('plot(array.size(a))','plot(ta.ema(close,2))')),/Unsupported stateful function ta.ema/);});
+test('persistent array mutations and bounds across bars',()=>{const src='//@version=6\nindicator("Array")\nvar float[] a=array.new_float()\narray.push(a,close)\narray.set(a,0,close*2)\nplot(array.get(a,0))\nplot(array.size(a))\narray.clear(a)';const out=run(src);assert.deepEqual(out[0],bars.map(b=>b.close*2));assert.deepEqual(out[1],bars.map(()=>1));assert.throws(()=>run(src.replace('array.get(a,0)','array.get(a,99)')),/index out of bounds/);assert.throws(()=>run(src.replace('array.push(a,close)','array.push(a,"bad")')),/type mismatch/);assert.throws(()=>p.compile(src.replace('plot(array.size(a))','plot(ta.rsi(close,2))')),/Unsupported stateful function ta.rsi/);});
 
 test('behind_chart series ordering is preserved after candle series replacement',()=>{const pane=[];const make=name=>{const s={name,seriesOrder:()=>pane.indexOf(s),setSeriesOrder(i){pane.splice(pane.indexOf(s),1);pane.splice(i,0,s);}};pane.push(s);return s;};let price=make('price'),back=make('back'),front=make('front');const items=[{overlay:true,behindChart:true,series:[back]},{overlay:true,behindChart:false,series:[front]}];orderPineOverlay(price,items);assert.deepEqual(pane.map(s=>s.name),['back','price','front']);pane.splice(pane.indexOf(price),1);price=make('replacement');orderPineOverlay(price,items);assert.deepEqual(pane.map(s=>s.name),['back','replacement','front']);});
+
+test('nested multi-statement conditions evaluate once per bar and preserve array aliases',()=>{
+ const src='//@version=6\nindicator("Blocks")\nvar float total=0\nvar float[] a=array.new_float()\nb=a\nif total==0\n    total := 1\n    array.push(b,close)\n    if total==1\n        total := 2\n        array.push(a,close*2)\nplot(total)\nplot(array.sum(a))';
+ assert.deepEqual(run(src),[bars.map(()=>2),bars.map(()=>3*bars[0].close)]);
+ assert.throws(()=>p.compile(src.replace('    total := 1','    local=1')),/Conditional local declarations/);
+});
+test('stateful moving averages and changes are causal and deterministic',()=>{
+ const src='//@version=6\nindicator("State TA")\nvar float total=0\ntotal := total+close\nplot(ta.sma(total,3))\nplot(ta.ema(total,3))\nplot(ta.change(total,1))';
+ let sum=0,ema=NaN;const totals=bars.map(b=>sum+=b.close);const expected=[totals.map((v,i)=>i<2?undefined:(v+totals[i-1]+totals[i-2])/3),totals.map(v=>ema=Number.isNaN(ema)?v:(ema+v)/2),totals.map((v,i)=>i?v-totals[i-1]:undefined)];
+ assert.deepEqual(run(src),expected);
+ for(let n=1;n<=bars.length;n++)assert.deepEqual(p.run(p.compile(src),bars.slice(0,n)).plots.map(x=>x.points.map(y=>y.value)),expected.map(x=>x.slice(0,n)));
+});
+test('explicit max_bars_back declarations use the existing bounded full-series history',()=>{
+ const src='//@version=6\nindicator("History",max_bars_back=5000)\nmax_bars_back(close,5000)\nplot(close[2])';
+ assert.deepEqual(run(src)[0],bars.map((b,i)=>i<2?undefined:bars[i-2].close));
+ assert.throws(()=>p.compile(src.replace('close,5000','close,5001')),/constant integer/);
+ assert.throws(()=>p.compile(src.replace('max_bars_back=5000','max_bars_back=5001')),/integer 0–5000/);
+});
