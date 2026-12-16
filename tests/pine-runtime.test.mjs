@@ -74,3 +74,14 @@ test('Forex and XAUUSD explicit session closures versus missing active candles',
  assert.ok(calc(rows.slice(0,-1),true).every(x=>x.value===undefined));
  }
 });
+
+test('cross-symbol confirmed values, unavailable history and future prefix invariance',()=>{
+ const chart=Array.from({length:9},(_,i)=>({time:i*60,open:i,high:i+1,low:i-1,close:i}));
+ const foreign=Array.from({length:12},(_,i)=>({time:i*60,open:100+i,high:101+i,low:99+i,close:100+i}));
+ const program=p.compile('//@version=6\nindicator("Cross symbol")\nplot(request.security("EURUSD", "2", close))');
+ const calc=(rows,source)=>p.run(program,rows,{}, {securitySeries:new Map([['EURUSD',{rows:source,base:60}]])}).plots[0].points.map(x=>x.value);
+ assert.deepEqual(calc(chart,foreign),[undefined,undefined,101,101,103,103,105,105,107]);
+ for(let n=2;n<=chart.length;n++)assert.deepEqual(calc(chart.slice(0,n),foreign),calc(chart,foreign).slice(0,n));
+ assert.throws(()=>p.run(program,chart),/Authorized symbol history unavailable/);
+ assert.equal(calc(chart,foreign.filter(b=>b.time!==60))[2],undefined);
+});
