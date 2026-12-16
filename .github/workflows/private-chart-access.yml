@@ -11,8 +11,8 @@ on:
       - 'tests/premium-ui-contract.test.cjs'
       - 'tests/live-stream-observation.mjs'
       - 'tests/trusted-indicators.test.mjs'
-      - 'lib/pine-runtime.mjs'
-      - 'tests/pine-runtime.test.mjs'
+      - 'lib/pine-*.mjs'
+      - 'tests/pine-*.test.mjs'
       - 'tests/private-history-archive.test.mjs'
       - 'lib/private-history-archive.mjs'
       - 'scripts/private-history-collector.mjs'
@@ -31,8 +31,8 @@ on:
       - 'tests/premium-ui-contract.test.cjs'
       - 'tests/live-stream-observation.mjs'
       - 'tests/trusted-indicators.test.mjs'
-      - 'lib/pine-runtime.mjs'
-      - 'tests/pine-runtime.test.mjs'
+      - 'lib/pine-*.mjs'
+      - 'tests/pine-*.test.mjs'
       - 'tests/private-history-archive.test.mjs'
       - 'lib/private-history-archive.mjs'
       - 'scripts/private-history-collector.mjs'
@@ -52,7 +52,7 @@ jobs:
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
         with:
           node-version: '22'
-      - run: node --test tests/pine-runtime.test.mjs tests/premium-ui-contract.test.cjs tests/gold-unified-native-display.test.cjs tests/private-chart-access.test.cjs tests/trusted-indicators.test.mjs tests/private-history-archive.test.mjs tests/private-history-collector.test.mjs tests/kraken-spot-candidate.test.mjs
+      - run: node --test tests/pine-runtime.test.mjs tests/pine-engine.test.mjs tests/premium-ui-contract.test.cjs tests/gold-unified-native-display.test.cjs tests/private-chart-access.test.cjs tests/trusted-indicators.test.mjs tests/private-history-archive.test.mjs tests/private-history-collector.test.mjs tests/kraken-spot-candidate.test.mjs
       - run: npm install --no-save --ignore-scripts --no-audit --no-fund playwright@1.51.1
       - run: npx playwright install --with-deps chromium
       - run: node tests/private-chart-browser.mjs

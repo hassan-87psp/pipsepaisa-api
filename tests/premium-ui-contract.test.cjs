@@ -33,4 +33,5 @@ test('stream retry is never abandoned and initial density follows pane width',()
  assert.doesNotMatch(template,/s\.failures>=4/);assert.match(template,/Math\.min\(60000,/);assert.match(template,/silent&&\(s\.marketClosed\|\|s\.silentRetries>=4\)/);
  assert.match(template,/function recentDensity\(\)/);assert.doesNotMatch(template,/fitRecent\(count=110\)/);
  assert.ok(template.length<540000,'protected response headroom');
+ assert.match(template,/worker-src blob:/);assert.doesNotMatch(template,/unsafe-eval/);
 });

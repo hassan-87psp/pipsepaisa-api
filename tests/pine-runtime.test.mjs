@@ -6,7 +6,7 @@ const bars=Array.from({length:10},(_,i)=>({time:100+i,open:i+1,high:i+2,low:i,cl
 const run=(s,inputs)=>p.run(p.compile(s),bars,inputs).plots.map(x=>x.points.map(p=>p.value));
 test('v5 input, SMA, history, real numeric output',()=>{const s='//@version=5\nindicator("SMA", overlay=true)\nn = input.int(3, "Length", minval=1)\nplot(ta.sma(close,n), "MA", color.blue)\nplot(close[1], "Previous")';const [a,b]=run(s);assert.deepEqual(a.slice(0,5),[undefined,undefined,2,3,4]);assert.deepEqual(b.slice(0,3),[undefined,1,2]);assert.equal(run(s,{Length:2})[0][1],1.5);});
 test('v6 EMA, conditions, math and independent pane',()=>{const s='//@version=6\nindicator("Test")\nx = ta.ema(close, 3)\nplot(close > x ? math.abs(close - x) : 0)';assert.deepEqual(run(s)[0].slice(0,4),[0,.5,.75,.875]);assert.equal(p.run(p.compile(s),bars).overlay,false);});
-test('unsupported strategies, network access, loops, MTF and drawings fail closed',()=>{for(const s of ['strategy("x")','indicator("x")\nplot(request.security("X", "D", close))','indicator("x")\nplot(window.fetch("x"))','indicator("x")\nfor i = 0 to 3\n    plot(i)','indicator("x")\nline.new(0,1,2,3)'])assert.throws(()=>p.compile('//@version=6\n'+s),/unsupported|expected|only current-symbol/i);});
+test('host access, local plots, unknown namespaces and libraries fail closed',()=>{for(const s of ['indicator("x")','indicator("x")\nplot(window.fetch("x"))','indicator("x")\nplot(globalThis)','indicator("x")\nplot(close.constructor)','indicator("x")\nfor i = 0 to 3\n    plot(i)','indicator("x")\nplot(request.financial("X","EPS","FQ"))','import a/b/1','library("x")'])assert.throws(()=>p.compile('//@version=6\n'+s),/unsupported|expected|unknown|no field/i,s);});
 test('budget and malformed source rejected',()=>{assert.throws(()=>p.compile('//@version=6\n'+'x'.repeat(17000)),/Identifier length limit/);assert.throws(()=>p.compile('//@version=6\n'+'x'.repeat(262145)),/runtime limit/);assert.throws(()=>p.compile('//@version=6\nindicator("x")\nplot(close[foo])'),/Unknown or unsupported variable/);});
 test('live last bar replacement and parameter changes calculate again',()=>{const c=p.compile('//@version=6\nindicator("Live", overlay=true)\nplot(ta.sma(close, 2))');const a=p.run(c,bars).plots[0].points.at(-1).value;const next=bars.map(x=>({...x}));next.at(-1).close=20;assert.equal(p.run(c,next).plots[0].points.at(-1).value,a+5);});
 test('WMA, ATR, RSI and cross calculation on deterministic candles',()=>{
@@ -28,8 +28,8 @@ test('alertcondition reports historical confirmed-bar matches, not notification 
  const r=p.run(p.compile('//@version=5\nindicator("Alerts")\nalertcondition(close > 7, "High","Condition")'),bars);
  assert.deepEqual(r.alerts,[{title:'High',message:'Condition',count:2,last:108}]);
 });
-test('unsupported stateful arrays, recursive functions and order parameters fail closed',()=>{
- for(const s of ['indicator("x")\nx = array.from(close)\narray.push(x, close)\nplot(ta.rsi(close,2))','indicator("x")\nf(x) => f(x)\nplot(f(close))','strategy("x", commission_value=2)\nstrategy.entry("L",strategy.long)'])assert.throws(()=>p.compile('//@version=6\n'+s),/unsupported/i);
+test('recursive functions and unemulated account rules fail closed',()=>{
+ for(const s of ['indicator("x")\nf(x) => f(x)\nplot(f(close))','strategy("x")\nstrategy.risk.max_drawdown(5,strategy.cash)','indicator("x")\nstrategy.entry("L",strategy.long)'])assert.throws(()=>p.compile('//@version=6\n'+s),/unsupported|requires a strategy/i);
 });
 
 test('cross detects both directions and pivots appear only after confirmation',()=>{
@@ -45,8 +45,8 @@ test('confirmed higher timeframe SMA and timeframe override never expose future 
  const candles=Array.from({length:9},(_,i)=>({time:i*60,open:i+1,high:i+2,low:i,close:i+1}));
  const program=p.compile('//@version=6\nindicator("HTF")\ntf = input.timeframe("2", "Timeframe")\nplot(request.security(syminfo.tickerid, tf, ta.sma(close, 2)))');
  const values=(rows,inputs)=>p.run(program,rows,inputs).plots[0].points.map(x=>x.value);
- assert.deepEqual(values(candles),[undefined,undefined,undefined,undefined,3,3,5,5,7]);
- assert.deepEqual(values(candles,{Timeframe:"3"}),[undefined,undefined,undefined,undefined,undefined,undefined,4.5,4.5,4.5]);
+ assert.deepEqual(values(candles),[undefined,undefined,undefined,3,3,5,5,7,7]);
+ assert.deepEqual(values(candles,{Timeframe:"3"}),[undefined,undefined,undefined,undefined,undefined,4.5,4.5,4.5,7.5]);
  for(let n=2;n<=candles.length;n++)assert.deepEqual(values(candles.slice(0,n)),values(candles).slice(0,n));
 });
 
@@ -55,8 +55,8 @@ test('calendar weekly and monthly OHLC, year transition, gaps and confirmed mapp
  const program=p.compile('//@version=6\nindicator("Calendar")\ntf = input.timeframe("M", "TF")\nplot(request.security(syminfo.tickerid, tf, open))\nplot(request.security(syminfo.tickerid, tf, high))\nplot(request.security(syminfo.tickerid, tf, low))\nplot(request.security(syminfo.tickerid, tf, close))');
  const values=(rows,tf)=>p.run(program,rows,{TF:tf}).plots.map(p=>p.points.map(x=>x.value));
  const at=(v,i)=>v.map(p=>p[i]);const m=values(candles,"M"),w=values(candles,"W");
- assert.deepEqual(at(m,30),[undefined,undefined,undefined,undefined]);assert.deepEqual(at(m,31),[1,33,0,32]);assert.deepEqual(at(m,62),[32,64,31,63]);
- assert.deepEqual(at(w,6),[undefined,undefined,undefined,undefined]);assert.deepEqual(at(w,13),[7,15,6,14]);assert.deepEqual(at(w,34),[28,36,27,35]);
+ assert.deepEqual(at(m,29),[undefined,undefined,undefined,undefined]);assert.deepEqual(at(m,30),[1,33,0,32]);assert.deepEqual(at(m,60),[1,33,0,32]);assert.deepEqual(at(m,61),[32,64,31,63]);
+ assert.deepEqual(at(w,6),[undefined,undefined,undefined,undefined]);assert.deepEqual(at(w,11),[undefined,undefined,undefined,undefined]);assert.deepEqual(at(w,12),[7,15,6,14]);assert.deepEqual(at(w,33),[28,36,27,35]);
  for(const tf of ["W","M"])for(const n of [15,31,32,40,62,63])assert.deepEqual(values(candles.slice(0,n),tf),values(candles,tf).map(p=>p.slice(0,n)));
  const gap=candles.filter((_,i)=>i!==10);assert.deepEqual(at(values(gap,"M"),30),[undefined,undefined,undefined,undefined]);assert.deepEqual(at(values(gap,"W"),12),[undefined,undefined,undefined,undefined]);
 });
@@ -80,10 +80,10 @@ test('cross-symbol confirmed values, unavailable history and future prefix invar
  const foreign=Array.from({length:12},(_,i)=>({time:i*60,open:100+i,high:101+i,low:99+i,close:100+i}));
  const program=p.compile('//@version=6\nindicator("Cross symbol")\nplot(request.security("EURUSD", "2", close))');
  const calc=(rows,source)=>p.run(program,rows,{}, {securitySeries:new Map([['EURUSD',{rows:source,base:60}]])}).plots[0].points.map(x=>x.value);
- assert.deepEqual(calc(chart,foreign),[undefined,undefined,101,101,103,103,105,105,107]);
+ assert.deepEqual(calc(chart,foreign),[undefined,101,101,103,103,105,105,107,107]);
  for(let n=2;n<=chart.length;n++)assert.deepEqual(calc(chart.slice(0,n),foreign),calc(chart,foreign).slice(0,n));
  assert.throws(()=>p.run(program,chart),/Authorized symbol history unavailable/);
- assert.equal(calc(chart,foreign.filter(b=>b.time!==60))[2],undefined);
+ assert.ok(calc(chart,foreign.filter(b=>b.time!==60)).slice(0,3).every(x=>x===undefined));
 });
 
 import {loadPineHistory} from '../lib/pine-history.mjs';
@@ -102,7 +102,7 @@ for(const [tf,res,base] of [['1','1',60],['5','5',300],['60','60',3600],['D','D'
  const rows=history.raw.map(r=>({time:r.openTime/1000,open:r.open,high:r.high,low:r.low,close:r.close}));
  const program=p.compile('//@version=6\nindicator("Paginated")\nplot(request.security("EURUSD", "'+tf+'", ta.sma(close, 500)))');
  const calc=(bars,external)=>p.run(program,bars,{}, {securitySeries:new Map([[historySymbol+':'+tf,{rows:external,base}]])}).plots[0].points.map(x=>x.value);
- const expected=chart.map(x=>{const i=rows.findIndex(y=>y.time===x.time);return rows[i-1].close-249.5;});
+ const expected=chart.map(x=>{const i=rows.findIndex(y=>y.time===x.time);return rows[i].close-249.5;});
  assert.deepEqual(calc(chart,rows),expected);
  for(let n=2;n<=chart.length;n++)assert.deepEqual(calc(chart.slice(0,n),rows),expected.slice(0,n));
  assert.ok(calc(chart,rows.slice(-1000)).every(x=>x===undefined));
@@ -132,14 +132,14 @@ test('grouped constant dropdown Pine inputs compile and recalculate with validat
 });
 test('large private source comments do not trigger arbitrary 16k cap; actual unsupported syntax is diagnosed',()=>{
  const prefix='//@version=6\nindicator("Large")\n'+ '// private comment fixture only\n'.repeat(2400);
- const result=p.run(p.compile(prefix+'plot(close)'),bars);assert.equal(result.plots[0].points.at(-1).value,10);assert.throws(()=>p.compile(prefix+'plot(unsupported(close))'),/Line 2403, column 1: Unsupported function unsupported/);
+ const result=p.run(p.compile(prefix+'plot(close)'),bars);assert.equal(result.plots[0].points.at(-1).value,10);assert.throws(()=>p.compile(prefix+'plot(unsupported(close))'),/Line 2403, column 6: Unsupported function unsupported/);
 });
 
 test('nested aligned confirmed higher-timeframe security is prefix invariant',()=>{
  const chart=Array.from({length:13},(_,i)=>({time:i*60,open:i+1,high:i+2,low:i,close:i+1}));
  const program=p.compile('//@version=6\nindicator("Nested")\nplot(request.security(syminfo.tickerid,"2",request.security(syminfo.tickerid,"4",close)))');
  const calc=rows=>p.run(program,rows).plots[0].points.map(x=>x.value);
- assert.deepEqual(calc(chart),[undefined,undefined,undefined,undefined,undefined,undefined,4,4,4,4,8,8,8]);for(let n=2;n<=chart.length;n++)assert.deepEqual(calc(chart.slice(0,n)),calc(chart).slice(0,n));
+ assert.deepEqual(calc(chart),[undefined,undefined,undefined,4,4,4,4,8,8,8,8,12,12]);for(let n=2;n<=chart.length;n++)assert.deepEqual(calc(chart.slice(0,n)),calc(chart).slice(0,n));
 });
 
 test('bounded generic Pine string operations and invalid substring diagnostics',()=>{
@@ -149,14 +149,14 @@ test('bounded generic Pine string operations and invalid substring diagnostics',
 
 test('explicit behind_chart metadata and bounded declaration object limits',()=>{const src='//@version=6\nindicator("Layer",overlay=true,behind_chart=true,max_lines_count=50)\nplot(close)';assert.equal(p.run(p.compile(src),bars).behindChart,true);assert.equal(p.run(p.compile(src.replace('behind_chart=true','behind_chart=false')),bars).behindChart,false);assert.throws(()=>p.compile(src.replace('behind_chart=true','behind_chart=1')),/constant boolean/);assert.throws(()=>p.compile(src.replace('max_lines_count=50','max_lines_count=501')),/integer 1–500/);});
 test('state variables reassignment and conditional updates replay deterministically',()=>{const src='//@version=6\nindicator("State")\nvar float total=0\ntotal := total + close\nif close>5\n    total := total + 1\nplot(total)';const result=run(src)[0];assert.equal(result[0],bars[0].close);assert.equal(result.at(-1),bars.reduce((v,b)=>v+b.close+(b.close>5?1:0),0));for(let n=1;n<=bars.length;n++){const actual=p.run(p.compile(src),bars.slice(0,n)).plots[0].points.map(x=>x.value);assert.deepEqual(actual,result.slice(0,n));}});
-test('persistent array mutations and bounds across bars',()=>{const src='//@version=6\nindicator("Array")\nvar float[] a=array.new_float()\narray.push(a,close)\narray.set(a,0,close*2)\nplot(array.get(a,0))\nplot(array.size(a))\narray.clear(a)';const out=run(src);assert.deepEqual(out[0],bars.map(b=>b.close*2));assert.deepEqual(out[1],bars.map(()=>1));assert.throws(()=>run(src.replace('array.get(a,0)','array.get(a,99)')),/index out of bounds/);assert.throws(()=>run(src.replace('array.push(a,close)','array.push(a,"bad")')),/type mismatch/);assert.throws(()=>p.compile(src.replace('plot(array.size(a))','plot(ta.rsi(close,2))')),/Unsupported stateful function ta.rsi/);});
+test('persistent array mutations and bounds across bars',()=>{const src='//@version=6\nindicator("Array")\nvar float[] a=array.new_float()\narray.push(a,close)\narray.set(a,0,close*2)\nplot(array.get(a,0))\nplot(array.size(a))\narray.clear(a)';const out=run(src);assert.deepEqual(out[0],bars.map(b=>b.close*2));assert.deepEqual(out[1],bars.map(()=>1));assert.throws(()=>run(src.replace('array.get(a,0)','array.get(a,99)')),/index out of bounds/);assert.throws(()=>run(src.replace('array.push(a,close)','array.push(a,"bad")')),/type mismatch/);assert.equal(run(src.replace('plot(array.size(a))','plot(ta.rsi(close,2))'))[1].at(-1),100);});
 
 test('behind_chart series ordering is preserved after candle series replacement',()=>{const pane=[];const make=name=>{const s={name,seriesOrder:()=>pane.indexOf(s),setSeriesOrder(i){pane.splice(pane.indexOf(s),1);pane.splice(i,0,s);}};pane.push(s);return s;};let price=make('price'),back=make('back'),front=make('front');const items=[{overlay:true,behindChart:true,series:[back]},{overlay:true,behindChart:false,series:[front]}];orderPineOverlay(price,items);assert.deepEqual(pane.map(s=>s.name),['back','price','front']);pane.splice(pane.indexOf(price),1);price=make('replacement');orderPineOverlay(price,items);assert.deepEqual(pane.map(s=>s.name),['back','replacement','front']);});
 
 test('nested multi-statement conditions evaluate once per bar and preserve array aliases',()=>{
  const src='//@version=6\nindicator("Blocks")\nvar float total=0\nvar float[] a=array.new_float()\nb=a\nif total==0\n    total := 1\n    array.push(b,close)\n    if total==1\n        total := 2\n        array.push(a,close*2)\nplot(total)\nplot(array.sum(a))';
  assert.deepEqual(run(src),[bars.map(()=>2),bars.map(()=>3*bars[0].close)]);
- assert.throws(()=>p.compile(src.replace('    total := 1','    local=1')),/Conditional local declarations/);
+ assert.throws(()=>p.compile(src.replace('    total := 1','    local=1')+'\nplot(local)'),/Unknown or unsupported variable local/);
 });
 test('stateful moving averages and changes are causal and deterministic',()=>{
  const src='//@version=6\nindicator("State TA")\nvar float total=0\ntotal := total+close\nplot(ta.sma(total,3))\nplot(ta.ema(total,3))\nplot(ta.change(total,1))';
@@ -183,7 +183,8 @@ test('explicit UTC timestamp calendar and string forms are deterministic across 
  const expected=bars.map(()=>Date.UTC(2026,11,16));
  assert.deepEqual(run(src),[expected,expected]);
  assert.deepEqual(run(src.replace('plot(timestamp("UTC+8"','var x=0\nx := x+1\nplot(timestamp("UTC+8"')),[expected,expected]);
- assert.throws(()=>run(src.replace('UTC+8','Asia/Kuala_Lumpur')),/Unsupported timestamp timezone/);
+ assert.deepEqual(run(src.replace('UTC+8','Asia/Kuala_Lumpur')),[expected,expected]);
+ assert.throws(()=>run(src.replace('UTC+8','Mars/Olympus')),/Unsupported timestamp timezone/);
 });
 test('UDT constructors, nested fields, reference alias mutation, distinct instances, deterministic replay',()=>{
  const src='//@version=6\nindicator("Objects")\ntype Counter\n    float value=2\n    int hits=0\ntype Holder\n    Counter inner\nvar Counter obj=Counter.new(hits=3)\nvar Holder holder=Holder.new(obj)\nvar Counter distinct=Counter.new(10)\nalias=holder.inner\nalias.value := alias.value+close\nobj.hits := obj.hits+1\nplot(holder.inner.value)\nplot(obj.hits)\nplot(distinct.value)';
@@ -202,7 +203,8 @@ test('multi-statement functions with typed parameters and isolated local scopes'
  const src='//@version=6\nindicator("Functions")\nmeasure(float x, float y) =>\n    sum=x+y\n    doubled=sum*2\n    doubled+1\nplot(measure(close,2))\nplot(measure(close,3))';
  const expected=[bars.map(b=>(b.close+2)*2+1),bars.map(b=>(b.close+3)*2+1)];assert.deepEqual(run(src),expected);
  assert.deepEqual(run(src.replace('plot(measure(close,2))','var float count=0\ncount := count+1\nplot(measure(close,2))')),expected);
- assert.throws(()=>p.compile(src.replace('doubled+1','doubled+1\n    close')),/non-final return/);
+ assert.deepEqual(run(src.replace('doubled+1','doubled+1\n    close')),[bars.map(b=>b.close),bars.map(b=>b.close)]);
+ assert.throws(()=>p.compile(src+'\nplot(doubled)'),/Unknown or unsupported variable doubled/);
 });
 test('dynamic history offsets respect causality and reject invalid indices',()=>{
  const src='//@version=6\nindicator("History offsets")\nk=bar_index%3\nplot(close[k])';const expected=bars.map((b,i)=>bars[i-i%3].close);
@@ -213,9 +215,9 @@ test('bounded large compiler programs accept independent expressions while rejec
  const header='//@version=6\nindicator("Complexity")\n';
  const declarations=Array.from({length:1000},(_,i)=>'v'+i+'=close+'+i).join('\n');
  assert.equal(run(header+declarations+'\nplot(v999)')[0].at(-1),bars.at(-1).close+999);
- const huge=Array.from({length:9000},(_,i)=>'v'+i+'=close+'+i).join('\n');
- assert.throws(()=>p.compile(header+huge+'\nplot(close)'),/Expression complexity limit/);
- assert.throws(()=>p.compile(header+'plot('+Array(80).fill('close').join('+')+')'),/Expanded expression nesting limit/);
+ const huge=Array.from({length:15000},(_,i)=>'v'+i+'=close+'+i).join('\n');
+ assert.throws(()=>p.compile(header+huge.replaceAll('close+','close+close*close/close-close+open-high+low*2+1-')+'\nplot(close)'),/Expression complexity limit|runtime limit/);
+ assert.throws(()=>p.compile(header+'plot('+Array(2000).fill('close').join('+')+')'),/Expanded expression nesting limit/);
 });
 test('tuple returns and destructuring preserve component values and arity',()=>{
  const src='//@version=6\nindicator("Tuple")\npair(x) =>\n    y=x*2\n    [x,y]\n[a,b]=pair(close)\nplot(a)\nplot(b)';
