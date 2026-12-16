@@ -18,7 +18,7 @@ test('premium chart remains responsive, independently styled and carries all ind
  assert.match(template,/data-theme=dark/);
  const defs=template.match(/const INDICATOR_DEFS=Object\.freeze\((\{[^\n]+?\})\);/);
  assert.ok(defs);
- assert.equal(Object.keys(JSON.parse(defs[1])).length,36);
+ assert.equal(Object.keys(JSON.parse(defs[1])).length,37);assert.ok(JSON.parse(defs[1]).Volume.pane);
 });
 test('workspace stylesheet stays consolidated with one token source and no repeated selector blocks',()=>{
  const css=template.slice(template.indexOf('<style>')+7,template.indexOf('</style>'));
