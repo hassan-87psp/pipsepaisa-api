@@ -221,3 +221,7 @@ test('tuple returns and destructuring preserve component values and arity',()=>{
  const src='//@version=6\nindicator("Tuple")\npair(x) =>\n    y=x*2\n    [x,y]\n[a,b]=pair(close)\nplot(a)\nplot(b)';
  const expected=[bars.map(b=>b.close),bars.map(b=>b.close*2)];assert.deepEqual(run(src),expected);assert.deepEqual(run(src.replace('[a,b]=','var counter=0\ncounter := counter+1\n[a,b]=')),expected);assert.throws(()=>run(src.replace('[a,b]=','[a,b,c]=')),/Tuple arity mismatch/);
 });
+test('multiline function if/else returns select the correct historical value',()=>{
+ const src='//@version=6\nindicator("Conditional function")\nselect(float x) =>\n    if x>5\n        x*2\n    else\n        x-1\nplot(select(close))';
+ const expected=bars.map(b=>b.close>5?b.close*2:b.close-1); assert.deepEqual(run(src)[0],expected);assert.deepEqual(run(src.replace('plot(select(close))','var s=0\ns := s+1\nplot(select(close))'))[0],expected);
+});
