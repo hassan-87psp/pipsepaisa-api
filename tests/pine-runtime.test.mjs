@@ -31,3 +31,12 @@ test('alertcondition reports historical confirmed-bar matches, not notification 
 test('unsupported stateful arrays, recursive functions and order parameters fail closed',()=>{
  for(const s of ['indicator("x")\nx = array.from(close)\narray.push(x, close)\nplot(close)','indicator("x")\nf(x) => f(x)\nplot(f(close))','strategy("x", commission_value=2)\nstrategy.entry("L",strategy.long)'])assert.throws(()=>p.compile('//@version=6\n'+s),/unsupported/i);
 });
+
+test('cross detects both directions and pivots appear only after confirmation',()=>{
+ const candles=[1,3,1,0,2,0].map((v,i)=>({time:100+i,open:v,high:v,low:v,close:v}));
+ const result=p.run(p.compile('//@version=6\nindicator("Cross and pivots")\nplot(ta.cross(close, 1) ? 1 : 0)\nplot(ta.pivothigh(close,1,1))\nplot(ta.pivotlow(close,1,1))'),candles);
+ const [cross,high,low]=result.plots.map(x=>x.points.map(y=>y.value));
+ assert.deepEqual(cross,[0,1,0,1,1,1]);
+ assert.deepEqual(high,[undefined,undefined,3,undefined,undefined,2]);
+ assert.deepEqual(low,[undefined,undefined,undefined,undefined,0,undefined]);
+});
