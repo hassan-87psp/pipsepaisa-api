@@ -209,3 +209,15 @@ test('dynamic history offsets respect causality and reject invalid indices',()=>
  assert.deepEqual(run(src)[0],expected);assert.deepEqual(run(src.replace('k=','var x=0\nx := x+1\nk='))[0],expected);
  for(const k of ['-1','0.5','5001'])assert.throws(()=>run(src.replace('bar_index%3',k)),/History index/);
 });
+test('bounded large compiler programs accept independent expressions while rejecting expansion abuse',()=>{
+ const header='//@version=6\nindicator("Complexity")\n';
+ const declarations=Array.from({length:1000},(_,i)=>'v'+i+'=close+'+i).join('\n');
+ assert.equal(run(header+declarations+'\nplot(v999)')[0].at(-1),bars.at(-1).close+999);
+ const huge=Array.from({length:9000},(_,i)=>'v'+i+'=close+'+i).join('\n');
+ assert.throws(()=>p.compile(header+huge+'\nplot(close)'),/Expression complexity limit/);
+ assert.throws(()=>p.compile(header+'plot('+Array(80).fill('close').join('+')+')'),/Expanded expression nesting limit/);
+});
+test('tuple returns and destructuring preserve component values and arity',()=>{
+ const src='//@version=6\nindicator("Tuple")\npair(x) =>\n    y=x*2\n    [x,y]\n[a,b]=pair(close)\nplot(a)\nplot(b)';
+ const expected=[bars.map(b=>b.close),bars.map(b=>b.close*2)];assert.deepEqual(run(src),expected);assert.deepEqual(run(src.replace('[a,b]=','var counter=0\ncounter := counter+1\n[a,b]=')),expected);assert.throws(()=>run(src.replace('[a,b]=','[a,b,c]=')),/Tuple arity mismatch/);
+});
