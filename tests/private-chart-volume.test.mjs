@@ -46,3 +46,5 @@ test('closed provider revision with unchanged OHLC replaces tick volume once',()
  assert.equal(rows.length,1);assert.equal(rows[0].tickVolume,30);
  assert.equal(calendar.reconcileClosedCandle(rows,revised,'60'),rows);
 });
+
+test('volume colors and opacity are applied without altering numerical values',()=>{const rows=[{time:1,open:10,close:11,tickVolume:10},{time:2,open:12,close:11,tickVolume:20}];const [hist,ma]=calculateIndicatorPlots(rows,'Volume',2,{upColor:'#112233',downColor:'#445566',opacity:.5});assert.deepEqual(Array.from(hist.points,p=>[p.color,p.value]),[['rgba(17,34,51,0.5)',10],['rgba(68,85,102,0.5)',20]]);assert.equal(ma.points[0].value,15);});
