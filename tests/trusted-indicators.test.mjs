@@ -248,7 +248,7 @@ test('four additional studies use genuine OHLC, exact warmup and denominator gua
  const p=plots(trend,'PPO',20);assert.equal(p[0].points[0].time,26);close(p[0].points[0].value,700/112.5);assert.equal(p[1].points[0].time,34);assert.ok(p[2].points.every(v=>Number.isFinite(v.value)));
  const zero=Array.from({length:40},(_,i)=>({time:i+1,close:10,high:10,low:10}));
  assert.equal(plots(zero,'Choppiness',3)[0].points.length,0);
- assert.equal(Object.keys(ctx.INDICATOR_DEFS).length,36);
+ assert.equal(Object.keys(ctx.INDICATOR_DEFS).length,37);
 });
 
 test('indicator tail updates preserve every earlier point and fall back for history changes',()=>{const prev=[{time:1,value:10},{time:2,value:20}],delta=ctx.indicatorPlotDelta;assert.equal(delta(prev,prev).mode,'unchanged');const changed=[prev[0],{time:2,value:21}];assert.equal(delta(prev,changed).mode,'update');assert.equal(delta(prev,changed).points[0].value,21);const appended=[...changed,{time:3,value:22}];assert.equal(delta(prev,appended).points.length,2);assert.equal(delta(prev,[{time:1,value:99},prev[1]]).mode,'replace');assert.equal(delta(prev,[prev[1]]).mode,'replace');assert.equal(delta(prev,[{time:2,value:20},{time:3,value:30}]).mode,'replace');for(const n of [2,3,5,500]){const data=Array.from({length:1500},(_,i)=>({time:i+1,close:3700+Math.sin(i/10),high:3702,low:3698}));const last=calc(data,'SMA',n).at(-1),fast=ctx.latestSmaPoint(data,n);assert.equal(fast.time,last.time);assert.equal(fast.value,last.value);}assert.equal(ctx.latestSmaPoint(rows,7),null);});
