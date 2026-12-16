@@ -38,3 +38,11 @@ test('derived H2 sums only complete compatible native tick volumes',()=>{
  assert.equal(aggregate([{...rows[0],volumeType:'unknown'},rows[1]],'120',base+2*hour)[0].tickVolume,null);
  assert.throws(()=>aggregate([rows[0],rows[0]],'120',base+2*hour),/Invalid native/);
 });
+test('closed provider revision with unchanged OHLC replaces tick volume once',()=>{
+ const calendar=vm.runInNewContext(code('const intervals=Object.freeze(', 'function bar(row,interval)')+code('function reconcileClosedCandle(', 'function retryDelayMs(')+';({reconcileClosedCandle})',{PSPMarketData:{TF:{W:'W1',M:'MN1'}}});
+ const base=Date.UTC(2024,1,26);const one={provider:'biquote',instrument:'BIQUOTE:XAUUSD',providerSymbol:'XAUUSD',openTime:base,closeTime:base+3600000-1,providerClosed:true,isOpen:false,open:10,high:12,low:9,close:11,volume:0,tickVolume:20,volumeType:'tick'};
+ const revised={...one,tickVolume:30};
+ const rows=calendar.reconcileClosedCandle([one],revised,'60');
+ assert.equal(rows.length,1);assert.equal(rows[0].tickVolume,30);
+ assert.equal(calendar.reconcileClosedCandle(rows,revised,'60'),rows);
+});
