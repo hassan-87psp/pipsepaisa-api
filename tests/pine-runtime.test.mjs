@@ -125,3 +125,24 @@ test('Pine pagination enforces eight older-page budget and excludes open/future 
  const history=await loadPineHistory({feed,symbol:historySymbol,res:'1',base:60,now:()=>historyNow});
  assert.equal(calls,9);assert.equal(history.raw.length,10);assert.ok(history.raw.every(x=>x.closeTime<historyNow&&x.isOpen===false));
 });
+
+test('grouped constant dropdown Pine inputs compile and recalculate with validated choices',()=>{
+ const src='//@version=6\nindicator("Options")\nlen=input.int(defval=2,title="Length",options=[2,3],group="Calculation",tooltip="Choose length")\nplot(ta.sma(close,len))';
+ assert.equal(run(src,{Length:3})[0].at(-1),9);assert.equal(run(src,{Length:2})[0].at(-1),9.5);assert.throws(()=>run(src,{Length:4}),/Invalid input override/);assert.throws(()=>p.compile(src.replace('[2,3]','[3,4]')),/Invalid constant input options/);
+});
+test('large private source comments do not trigger arbitrary 16k cap; actual unsupported syntax is diagnosed',()=>{
+ const prefix='//@version=6\nindicator("Large")\n'+ '// private comment fixture only\n'.repeat(2400);
+ const result=p.run(p.compile(prefix+'plot(close)'),bars);assert.equal(result.plots[0].points.at(-1).value,10);assert.throws(()=>p.compile(prefix+'plot(unsupported(close))'),/Line 2403, column 1: Unsupported function unsupported/);
+});
+
+test('nested aligned confirmed higher-timeframe security is prefix invariant',()=>{
+ const chart=Array.from({length:13},(_,i)=>({time:i*60,open:i+1,high:i+2,low:i,close:i+1}));
+ const program=p.compile('//@version=6\nindicator("Nested")\nplot(request.security(syminfo.tickerid,"2",request.security(syminfo.tickerid,"4",close)))');
+ const calc=rows=>p.run(program,rows).plots[0].points.map(x=>x.value);
+ assert.deepEqual(calc(chart),[undefined,undefined,undefined,undefined,undefined,undefined,4,4,4,4,8,8,8]);for(let n=2;n<=chart.length;n++)assert.deepEqual(calc(chart.slice(0,n)),calc(chart).slice(0,n));
+});
+
+test('bounded generic Pine string operations and invalid substring diagnostics',()=>{
+ const source='//@version=6\nindicator("Strings")\ns = str.replace_all("ab-ab", "ab", "XYZ")\nplot(str.length(s))\nplot(str.contains(str.substring(s, 0, 3), "XY") ? 1 : 0)';
+ const out=run(source);assert.equal(out[0].at(-1),7);assert.equal(out[1].at(-1),1);assert.throws(()=>run(source.replace('0, 3','0, 99')),/Substring index outside string/);
+});
