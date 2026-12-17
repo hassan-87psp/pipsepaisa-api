@@ -1,0 +1,25 @@
+name: Professional text drawing acceptance
+on:
+  push:
+    branches: [fix/professional-text-drawings-20261217]
+permissions:
+  contents: read
+jobs:
+  text-drawings:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: node --test tests/private-chart-text.test.mjs
+      - run: npm install --no-save playwright@1.51.1
+      - run: npx playwright install chromium
+      - run: node tests/private-chart-text-browser.mjs
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: professional-text-evidence
+          path: text-tool-evidence
+          if-no-files-found: ignore
