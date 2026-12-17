@@ -6,19 +6,31 @@ const node=()=>({style:{},dataset:{},append(){},replaceChildren(){},setAttribute
 const candles=(step,base)=>Array.from({length:4},(_,i)=>({time:1700000000+i*step,open:base+i,high:base+i+1,low:base+i-1,close:base+i}));
 function fixture(){
  const saved=globalThis.document;globalThis.document={createElement:node};
- let rows=candles(60,100),tf='1',hold=null,fail=null,errors=[],closed=[],feedTimes=[];
+ let rows=candles(60,100),tf='1',hold=null,fail=null,errors=[],closed=[],feedTimes=[],sentAlerts=[];
  const series=()=>({data:[],options:{},attachPrimitive(){},setData(x){this.data=x;},applyOptions(x){Object.assign(this.options,x);},update(q){this.data.push(q);}});
  const price=series(),pane={attachPrimitive(){}},chart={panes:()=>[pane],timeScale:()=>({}),addSeries:(t,opts)=>Object.assign(series(),{options:opts}),removeSeries(){},subscribeCrosshairMove(){}};
- const result=()=>({title:'Test',shortTitle:'Test',overlay:true,from:0,full:true,bars:rows.length,plots:[{title:'Test',kind:'plot',display:15,style:'line',offset:0,showLast:null,color:'#000000',width:2,points:rows.map(r=>({time:r.time,value:r.close}))}],shapes:[],candles:[],fills:[],backgrounds:[],barColors:[],lines:[],boxes:[],labels:[],polylines:[],linefills:[],tables:[],warnings:[],logs:[],alerts:[],alertEvents:[]});
+ const result=()=>({title:'Test',shortTitle:'Test',overlay:true,from:0,full:true,bars:rows.length,plots:[{title:'Test',kind:'plot',display:15,style:'line',offset:0,showLast:null,color:'#000000',width:2,points:rows.map(r=>({time:r.time,value:r.close}))}],shapes:[],candles:[],fills:[],backgrounds:[],barColors:[],lines:[],boxes:[],labels:[],polylines:[],linefills:[],tables:[],warnings:[],logs:[],alerts:[],alertEvents:rows.map((r,i)=>({type:'alertcondition',title:'Every candle',message:'',freq:'condition',time:r.time,confirmed:i<rows.length-1}))});
  const transport={mode:'fixture',stop(){},async call(m){if(m.op==='feed'){feedTimes.push([...m.columns.t]);return {};}if(m.op==='open'||m.op==='calc'){if(hold&&hold.op===m.op){const h=hold;hold=null;h.started();await h.wait;}if(m.op==='open')return {result:result(),kind:'indicator',conditions:[]};if(fail){const e=fail;fail=null;throw Error(e);}return {result:result()};}if(m.op==='close')closed.push(m.id);return {};}};
- const layer=createPineLayer({chart,LWC:{LineSeries:'line'},root:node(),transport,rows:()=>rows,context:()=>({symbol:{ticker:'XAUUSD'},timeframe:tf,seconds:60}),indexOf:t=>rows.findIndex(r=>r.time===t),rowAt:i=>rows[i],timeAt:i=>rows[i]?.time,size:()=>rows.length,priceSeries:()=>price,header:()=>null,formatPrice:v=>String(v),barColors(){},dropBarColors(){},onError:(id,e)=>errors.push(e),onAlert(){}});
- return {transport,layer,errors,closed,feedTimes,switchTo(t,step,base){rows=candles(step,base);tf=t;layer.dataChanged();},delay(op='calc'){let started,release;const entered=new Promise(r=>started=r),wait=new Promise(r=>release=r);hold={started,wait,op};return {entered,release};},fail(e){fail=e;},dispose(){layer.dispose();globalThis.document=saved;}};
+ const layer=createPineLayer({chart,LWC:{LineSeries:'line'},root:node(),transport,rows:()=>rows,context:()=>({symbol:{ticker:'XAUUSD'},timeframe:tf,seconds:60}),indexOf:t=>rows.findIndex(r=>r.time===t),rowAt:i=>rows[i],timeAt:i=>rows[i]?.time,size:()=>rows.length,priceSeries:()=>price,header:()=>null,formatPrice:v=>String(v),barColors(){},dropBarColors(){},onError:(id,e)=>errors.push(e),onAlert:a=>sentAlerts.push(a.time)});
+ return {transport,layer,errors,closed,feedTimes,sentAlerts,next(change){const l=rows.at(-1);rows=rows.map((r,i)=>i===rows.length-1&&change?{...r,close:r.close+change}:r);rows=[...rows,{...l,time:l.time+60}];return l.time+60;},replace(){rows=rows.map((r,i)=>i===rows.length-2?{...r,close:r.close+.01}:r);layer.dataChanged();},switchTo(t,step,base){rows=candles(step,base);tf=t;layer.dataChanged();},delay(op='calc'){let started,release;const entered=new Promise(r=>started=r),wait=new Promise(r=>release=r);hold={started,wait,op};return {entered,release};},fail(e){fail=e;},dispose(){layer.dispose();globalThis.document=saved;}};
 }
 test('superseded failing calculation must not remove the active instance',async()=>{const h=fixture();try{
  await h.layer.apply({id:'one',source:'fixture'});const d=h.delay(),running=h.layer.refresh();await d.entered;
  h.switchTo('5',300,200);h.fail('obsolete calculation failed');d.release();await running;
  assert.equal(h.layer.items().length,1);assert.equal(h.closed.length,0);assert.equal(h.errors.length,0);
  await h.layer.refresh();assert.equal(h.layer.items()[0].plots[0].values.at(-1),203);assert.equal(h.layer.items()[0].id,'one');
+ }finally{h.dispose();}
+});
+test('an alert for a new candle survives a rebuild that happens at the same moment, and old candles stay silent',async()=>{const h=fixture();try{
+ const draft=rule=>({id:'one',source:'fixture',display_settings:{alerts:{'Every candle':rule}}});
+ await h.layer.apply(draft('bar'));await h.layer.refresh();assert.deepEqual(h.sentAlerts,[],'nothing for candles that were already there');
+ const first=h.next();h.replace();await h.layer.refresh();assert.deepEqual(h.sentAlerts,[first]);
+ h.replace();await h.layer.refresh();assert.deepEqual(h.sentAlerts,[first],'once per candle');
+ const second=h.next();await h.layer.refresh();assert.deepEqual(h.sentAlerts,[first,second]);
+ h.switchTo('5',300,200);await h.layer.refresh();assert.equal(h.sentAlerts.length,2,'a timeframe change reports nothing');
+ // Once per candle close: the open candle is not reported early and not forgotten by a rebuild.
+ await h.layer.apply(draft('close'));h.sentAlerts.length=0;h.replace();await h.layer.refresh();assert.deepEqual(h.sentAlerts,[]);
+ const open=h.next()-60;await h.layer.refresh();assert.deepEqual(h.sentAlerts,[open]);
  }finally{h.dispose();}
 });
 test('hidden instance remains hidden when timeframe rebuilds series',async()=>{const h=fixture();try{
