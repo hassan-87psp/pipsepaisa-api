@@ -22,7 +22,7 @@ try{
  // Capture from startup: context-menu Fit can exhaust an earlier boundary before the All-range test.
  const earlierRequests=[];page.on('request',r=>{const u=new URL(r.url());if(u.pathname.endsWith('/XAUUSD/ohlc')&&u.searchParams.get('interval')==='5m'&&u.searchParams.has('to'))earlierRequests.push(r.url());});
  await page.route(origin+'/__private-chart-fixture',route=>route.fulfill({contentType:'text/html',body:'<!doctype html><iframe id="chartframe" sandbox="allow-scripts allow-popups" allowfullscreen style="width:1400px;height:840px;border:0"></iframe>'}));
- const captured=new Map(),requests=new Map(),providerTimes=[],routeTimes=[];let failInterval=null,delayInterval=null;const ws={connections:0,receivedFrames:0,tickMessages:0,firstTick:null,lastTick:null,intervals:[],errors:0};let restQuotes=0;
+ const captured=new Map(),responsesByLimit=new Map(),firstResponseTimes=new Map(),requests=new Map(),providerTimes=[],routeTimes=[];let failInterval=null,delayInterval=null;const ws={connections:0,receivedFrames:0,tickMessages:0,firstTick:null,lastTick:null,intervals:[],errors:0};let restQuotes=0;
  page.on('websocket',socket=>{if(!socket.url().includes('biquote.io'))return;ws.connections++;socket.on('framereceived',({payload})=>{ws.receivedFrames++;for(const record of String(payload).split('\x1e')){try{const m=JSON.parse(record);if(m.target!=='ReceiveTick')continue;const now=performance.now();if(ws.lastTick!==null&&ws.intervals.length<10000)ws.intervals.push(now-ws.lastTick);ws.firstTick??=now;ws.lastTick=now;ws.tickMessages++;}catch{}}});socket.on('socketerror',()=>ws.errors++);});page.on('request',req=>{if(new URL(req.url()).hostname==='biquote.io'&&new URL(req.url()).pathname==='/api/XAUUSD')restQuotes++;});
  if(controlled){await page.route(/^https:\/\/biquote\.io\/api\/XAUUSD(?:\?.*)?$/,r=>r.abort());await page.route('https://biquote.io/hubs/tick**',r=>r.abort());await page.routeWebSocket('wss://biquote.io/**',socket=>socket.close());}
  await page.route('https://biquote.io/api/XAUUSD/ohlc?**',async route=>{
@@ -32,9 +32,13 @@ try{
   if(interval===failInterval){await route.abort('failed').catch(()=>{});return;}
   if(interval===delayInterval)await new Promise(r=>setTimeout(r,800));
   try{
-   const routeStart=performance.now();let data=captured.get(interval);
-   if(controlled){data=replayResponses.get(interval);assert.ok(data,'missing recorded provider interval '+interval);captured.set(interval,data);await new Promise(r=>setTimeout(r,100));}
-   if(!data){const fetchStart=performance.now(),res=await route.fetch({timeout:12000,maxRetries:0});providerTimes.push({interval,ms:performance.now()-fetchStart});if(!res.ok())return route.fulfill({response:res});data=await res.json();assert.equal(data.symbol,'XAUUSD');assert.equal(data.interval,interval);assert.ok(data.bars?.length);captured.set(interval,data);}
+   const routeStart=performance.now(),limit=Number(u.searchParams.get('limit')),requestKey=interval+':'+limit;let data=responsesByLimit.get(requestKey);
+   if(controlled){const recorded=replayResponses.get(interval);assert.ok(recorded,'missing recorded provider interval '+interval);data={...recorded,bars:recorded.bars.slice().sort((a,b)=>Date.parse(a.openTime)-Date.parse(b.openTime)).slice(-limit)};await new Promise(r=>setTimeout(r,100));}
+   if(!data){const fetchStart=performance.now(),res=await route.fetch({timeout:12000,maxRetries:0});providerTimes.push({interval,ms:performance.now()-fetchStart});if(!res.ok())return route.fulfill({response:res});data=await res.json();assert.equal(data.symbol,'XAUUSD');assert.equal(data.interval,interval);assert.ok(data.bars?.length);responsesByLimit.set(requestKey,data);}
+   // Record every genuine response for identity checks, and retain the most complete one for replay.
+   if(!captured.has(interval)||data.bars.length>captured.get(interval).bars.length)captured.set(interval,data);
+   if(!firstResponseTimes.has(interval))firstResponseTimes.set(interval,new Set());
+   for(const row of data.bars)firstResponseTimes.get(interval).add(Date.parse(row.openTime));
    await route.fulfill({status:200,headers:{'access-control-allow-origin':'*','content-type':'application/json'},json:data});routeTimes.push({interval,ms:performance.now()-routeStart});
   }catch(e){await route.abort('failed').catch(()=>{});}
  });
@@ -58,7 +62,7 @@ try{
   await f.locator('#history-status[data-first][data-last]').waitFor({state:'attached',timeout:45000});
   const data=captured.get(interval);assert.ok(data,'missing genuine provider response '+interval);
   const first=Number(await hist.getAttribute('data-first'));assert.ok(Number.isSafeInteger(first)&&first%(width*1000)===0,'timeframe first boundary '+interval);
-  assert.ok(data.bars.some(r=>Date.parse(r.openTime)===first),'first displayed candle absent from genuine response '+interval);
+  assert.ok(firstResponseTimes.get(interval)?.has(first),'first displayed candle absent from genuine response '+interval);
   const value=await ohlc.evaluate(e=>({...e.dataset}));assert.ok(Number.isSafeInteger(Number(value.time))&&Number(value.time)%width===0,'displayed OHLC boundary '+interval);assert.ok(Number(value.high)>=Math.max(Number(value.open),Number(value.close),Number(value.low)));
   return {first,available:Number(await hist.getAttribute('data-available')),mode:await display.getAttribute('data-mode'),firstRenderMs:Number(await display.getAttribute('data-first-render-ms')),renderMs:Number(await display.getAttribute('data-render-ms'))};
  }
