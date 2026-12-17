@@ -4,24 +4,24 @@ import vm from 'node:vm';
 import {renderWorkspace} from '../api/private-chart.mjs';
 // Exercise the exact shipped controller, not a parallel reimplementation.
 // All numbers below are synthetic fixtures for lifecycle tests only.
-function harness({nativeSeed=null,goldHistory=null,onDeepHistory=()=>{},quickGoldStart=false}={}){
+function harness({nativeSeed=null,goldHistory=null,onDeepHistory=()=>{},quickGoldStart=false,retain=false,latest=null}={}){
  const html=renderWorkspace('https://www.pipsepaisa.com','fixture-1234567890123456');
  const coreStart=html.lastIndexOf("(()=>{'use strict';",html.indexOf('const intervals=Object.freeze'));
  const coreEnd=html.indexOf('})();',html.indexOf("Object.defineProperty(globalThis,'PSPBiquoteCore'"))+5;
  const controllerStart=html.indexOf('async function backfillToDate('),controllerEnd=html.indexOf('// Session-only drawings:',controllerStart);
  assert.ok(coreStart>=0&&coreEnd>coreStart&&controllerEnd>controllerStart);
  let clock=Date.UTC(2026,11,7,6),seq=0;const timers=new Map();
- const ctx=vm.createContext({AbortController,AbortSignal,document:{hidden:false},console,setTimeout:(fn,ms)=>{const id=++seq;timers.set(id,{fn,at:clock+ms});return id;},clearTimeout:id=>timers.delete(id),setInterval:()=>++seq,clearInterval:()=>{}});
+ const ctx=vm.createContext({PSPMarketData:{TF:{'1':'M1','5':'M5'}},AbortController,AbortSignal,document:{hidden:false},console,setTimeout:(fn,ms)=>{const id=++seq;timers.set(id,{fn,at:clock+ms});return id;},clearTimeout:id=>timers.delete(id),setInterval:()=>++seq,clearInterval:()=>{}});
  vm.runInContext(html.slice(coreStart,coreEnd),ctx);
  vm.runInContext('const {timeframe,durations,historyCaps,historyRequestCap,createIncrementalEngine,reconcileHistory,reconcileClosedCandle,isFreshQuote}=PSPBiquoteCore;'+html.slice(controllerStart,controllerEnd)+';globalThis.controllerFactory=createLiveChartController;',ctx);
- const requests=[],pending=[],subscriptions=[],paints=[],displays=[],quotes=[],histories=[];let viewport={time:1,index:0,from:0,to:10},restored=[],rangeCb,hold=null,olderHold=false,fail=null,blocked=0;
+ const requests=[],pending=[],subscriptions=[],paints=[],displays=[],quotes=[],histories=[],statuses=[],quoteRequests=[],tailUpdates=[];let viewport={time:1,index:0,from:0,to:10},restored=[],rangeCb,hold=null,olderHold=false,fail=null,blocked=0;
  const row=(symbol,resolution,offset=0)=>{const width=ctx.PSPBiquoteCore.durations[ctx.PSPBiquoteCore.timeframe(resolution)],openTime=Math.floor(clock/width)*width-2*width+offset*width;const base=symbol==='XAUUSD'?2500:1.2;return {symbol,resolution,provider:'biquote',instrument:'BIQUOTE:'+symbol,providerSymbol:symbol,openTime,closeTime:openTime+width-1,open:base,high:base+.1,low:base-.1,close:base,volume:1,priceBasis:'provider-ohlc',isOpen:false,providerClosed:true};};
- const feed={candles(symbol,resolution,count,signal,range){const q={symbol,resolution,count,signal,range};requests.push(q);if(fail===resolution)return Promise.reject(Error('fixture network'));if(hold===resolution||range&&olderHold)return new Promise(resolve=>pending.push({q,resolve}));return Promise.resolve(range?[]:[row(symbol,resolution)]);},subscribe:async(symbol,o)=>{subscriptions.push({symbol,...o});return async()=>{};},latest:async()=>{throw Error('fixture quote unavailable');},restBlockedUntil:()=>blocked};
- const chart={setCandles:r=>paints.push(Array.from(r)),refreshCandles:r=>paints.push(Array.from(r)),prependCandles:r=>paints.push(Array.from(r)),updateCandle:r=>paints.push([r]),captureViewport:()=>viewport,restoreViewport:v=>{restored.push(v);return true;},onVisibleRange:f=>{rangeCb=f;return()=>{};}};
- const controller=ctx.controllerFactory({feed,chart,nativeSeed,goldHistory,onDeepHistory,quickGoldStart,now:()=>clock,onDisplay:d=>displays.push(d),onQuote:q=>quotes.push(q),onHistory:(state,c)=>histories.push({state,...c})});
+ const feed={candles(symbol,resolution,count,signal,range){const q={symbol,resolution,count,signal,range};requests.push(q);if(fail===resolution)return Promise.reject(Error('fixture network'));if(hold===resolution||range&&olderHold)return new Promise(resolve=>pending.push({q,resolve}));return Promise.resolve(range?[]:[row(symbol,resolution)]);},subscribe:async(symbol,o)=>{subscriptions.push({symbol,...o});return async()=>{};},latest:async(symbol,signal)=>{quoteRequests.push(signal);if(latest)return latest(symbol,signal);throw Error('fixture quote unavailable');},...(retain?{retain:()=>()=>{}}:{}),restBlockedUntil:()=>blocked};
+ const chart={setCandles:r=>paints.push(Array.from(r)),refreshCandles:r=>paints.push(Array.from(r)),prependCandles:r=>paints.push(Array.from(r)),updateCandle:r=>{tailUpdates.push(r);paints.push([r]);},captureViewport:()=>viewport,restoreViewport:v=>{restored.push(v);return true;},onVisibleRange:f=>{rangeCb=f;return()=>{};}};
+ const controller=ctx.controllerFactory({feed,chart,nativeSeed,goldHistory,onDeepHistory,quickGoldStart,now:()=>clock,onDisplay:d=>displays.push(d),onQuote:q=>quotes.push(q),onStatus:s=>statuses.push(s.state),onHistory:(state,c)=>histories.push({state,...c})});
  const flush=async()=>{for(let i=0;i<20;i++)await Promise.resolve();};
  const advance=async ms=>{clock+=ms;for(const [id,t] of [...timers])if(t.at<=clock){timers.delete(id);void t.fn();}await flush();};
- return {controller,requests,pending,subscriptions,paints,displays,quotes,histories,restored,viewport:v=>viewport=v,row,advance,flush,range:r=>rangeCb(r),hold:r=>hold=r,older:v=>olderHold=v,fail:r=>fail=r,block:v=>blocked=v,now:()=>clock,jump:ms=>{clock+=ms;}};
+ return {controller,requests,pending,subscriptions,paints,displays,quotes,histories,statuses,quoteRequests,tailUpdates,restored,viewport:v=>viewport=v,row,advance,flush,range:r=>rangeCb(r),hold:r=>hold=r,older:v=>olderHold=v,fail:r=>fail=r,block:v=>blocked=v,now:()=>clock,jump:ms=>{clock+=ms;}};
 }
 test('bounded idle preload after active display; cached switch, expiry, global budget',async()=>{const h=harness();try{
  await h.controller.open('XAUUSD','1');assert.equal(h.requests.length,1);assert.equal(h.displays.at(-1).resolution,'1');const painted=h.paints.length;
@@ -122,4 +122,32 @@ test('a quote-only 503 leaves the separate candle request available and backs of
  await assert.rejects(()=>feed.latest('XAUUSD'),{status:503});assert.equal(feed.restBlockedUntil(),0);
  assert.equal((await feed.candles('XAUUSD','1',50)).length,1);
  await assert.rejects(()=>feed.latest('XAUUSD'),{status:503});assert.equal(quotes,1);assert.equal(histories,1);
+});
+
+test('fresh native stream cancels obsolete REST and same-symbol switch skips redundant startup REST',async()=>{
+ const h=harness({retain:true,latest:(_symbol,signal)=>new Promise((resolve,reject)=>signal.addEventListener('abort',()=>reject(signal.reason),{once:true}))});
+ const q=(extra={})=>({symbol:'XAUUSD',provider:'biquote',instrument:'BIQUOTE:XAUUSD',providerSymbol:'XAUUSD',priceBasis:'midpoint-derived',time:h.now(),mid:2500,bid:2499.9,ask:2500.1,marketState:'open',quoteAgeSeconds:0,...extra});
+ try{
+  await h.controller.open('XAUUSD','1');assert.equal(h.quoteRequests.length,1);
+  h.subscriptions.at(-1).onTick(q({time:h.now()-16000}));assert.equal(h.quoteRequests[0].aborted,false,'stale stream must not suppress fallback');
+  h.subscriptions.at(-1).onTick(q());await h.flush();assert.equal(h.quoteRequests[0].aborted,true);assert.equal(h.statuses.at(-1),'live');
+  await h.controller.open('XAUUSD','5');assert.equal(h.quoteRequests.length,1);
+  h.subscriptions.at(-1).onTick(q());assert.equal(h.statuses.at(-1),'live');
+  await h.controller.open('EURUSD','5');assert.equal(h.quoteRequests.length,2,'different symbol keeps immediate fallback');
+ }finally{await h.controller.dispose();}
+});
+
+test('provider OHLC tail revisions update in place; append still reconciles whole series',async()=>{
+ const h=harness();try{
+  await h.controller.open('XAUUSD','1');
+  const start=h.paints.length,tail=h.row('XAUUSD','1');
+  const revised={...tail,high:2503,close:2502};
+  h.subscriptions.at(-1).onCandle(revised);
+  assert.equal(h.paints.length,start+1);assert.equal(h.tailUpdates.length,1);assert.equal(h.paints.at(-1).length,1);
+  const result=h.controller.candles().at(-1);assert.deepEqual([result.open,result.high,result.low,result.close],[2500,2503,2499.9,2502]);
+  assert.equal(result.correctionProvenance,'provider-closed-candle-revision');
+  assert.equal(result.providerClosed,true);
+  h.subscriptions.at(-1).onCandle(revised);assert.equal(h.paints.length,start+1,'identical close was redrawn');
+  h.subscriptions.at(-1).onCandle(h.row('XAUUSD','1',1));assert.equal(h.tailUpdates.length,1);assert.equal(h.paints.at(-1).length,2);
+ }finally{await h.controller.dispose();}
 });
