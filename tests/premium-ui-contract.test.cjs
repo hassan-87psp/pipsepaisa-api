@@ -22,7 +22,10 @@ test('premium chart remains responsive, independently styled and carries all ind
 });
 test('workspace stylesheet stays consolidated with one token source and no repeated selector blocks',()=>{
  const css=template.slice(template.indexOf('<style>')+7,template.indexOf('</style>'));
- assert.ok(css.length<32000,'stylesheet grew to '+css.length);
+ // The indicator library has its own budget; the rest of the workspace keeps the original one.
+ const from=css.indexOf('#indicator-dialog[open]{'),to=css.indexOf('#study-sections .gap{margin:0}\n}\n')+33,library=css.slice(from,to);
+ assert.ok(from>0&&to>from&&library.length<2700,'indicator library styles grew to '+library.length);
+ assert.ok(css.length-library.length<32000,'stylesheet grew to '+(css.length-library.length));
  assert.equal((css.match(/--toolbar-h:42px/g)||[]).length,1);assert.equal((css.match(/--accent:/g)||[]).length,2);
  const seen=new Map();let context='';
  for(const line of css.split('\n')){if(line.startsWith('@media')){context=line;continue;}if(line==='}'){context='';continue;}const m=/^([^{]+)\{(.+)\}$/.exec(line);if(!m)continue;

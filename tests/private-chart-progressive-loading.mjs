@@ -50,7 +50,7 @@ try{
  await f.locator('#history-status[data-first]').waitFor({state:'attached',timeout:45000});
  await f.locator('.drawing-note').filter({hasText:'Cloud saved'}).waitFor({state:'attached',timeout:30000});
  await f.locator('[data-drawing="rectangle"]').click();await area.click({position:{x:180,y:130}});await area.click({position:{x:320,y:240}});await page.waitForFunction(()=>window.fixtureRows.length===1);const drawings=await page.evaluate(()=>window.fixtureRows);
- await f.locator('#indicators-open').click();await f.locator('#indicator-add').click();await f.locator('.indicator-row').waitFor();await f.locator('#indicator-dialog .dialog-close').click();
+ await f.locator('#indicators-open').click();await f.locator('[data-study="SMA"]').click();await f.locator('[data-study-section="chart"]').click();await f.locator('.indicator-row').waitFor();await f.locator('#indicator-dialog .dialog-close').click();
  await page.waitForFunction(()=>window.archiveRequests.some(r=>r.interval==='1m'));
  const initial=await page.evaluate(()=>window.archiveRequests.find(r=>r.interval==='1m').before);assert.ok(captured.get('1m').bars.some(b=>Date.parse(b.openTime)===initial));
  await f.locator('#history-status[data-first="'+(initial-120*60000)+'"]').waitFor({state:'attached',timeout:15000});
