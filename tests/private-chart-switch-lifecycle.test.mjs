@@ -4,7 +4,7 @@ import vm from 'node:vm';
 import {renderWorkspace} from '../api/private-chart.mjs';
 // Exercise the exact shipped controller, not a parallel reimplementation.
 // All numbers below are synthetic fixtures for lifecycle tests only.
-function harness({nativeSeed=null,goldHistory=null,onDeepHistory=()=>{}}={}){
+function harness({nativeSeed=null,goldHistory=null,onDeepHistory=()=>{},quickGoldStart=false}={}){
  const html=renderWorkspace('https://www.pipsepaisa.com','fixture-1234567890123456');
  const coreStart=html.lastIndexOf("(()=>{'use strict';",html.indexOf('const intervals=Object.freeze'));
  const coreEnd=html.indexOf('})();',html.indexOf("Object.defineProperty(globalThis,'PSPBiquoteCore'"))+5;
@@ -18,7 +18,7 @@ function harness({nativeSeed=null,goldHistory=null,onDeepHistory=()=>{}}={}){
  const row=(symbol,resolution,offset=0)=>{const width=ctx.PSPBiquoteCore.durations[ctx.PSPBiquoteCore.timeframe(resolution)],openTime=Math.floor(clock/width)*width-2*width+offset*width;const base=symbol==='XAUUSD'?2500:1.2;return {symbol,resolution,provider:'biquote',instrument:'BIQUOTE:'+symbol,providerSymbol:symbol,openTime,closeTime:openTime+width-1,open:base,high:base+.1,low:base-.1,close:base,volume:1,priceBasis:'provider-ohlc',isOpen:false,providerClosed:true};};
  const feed={candles(symbol,resolution,count,signal,range){const q={symbol,resolution,count,signal,range};requests.push(q);if(fail===resolution)return Promise.reject(Error('fixture network'));if(hold===resolution||range&&olderHold)return new Promise(resolve=>pending.push({q,resolve}));return Promise.resolve(range?[]:[row(symbol,resolution)]);},subscribe:async(symbol,o)=>{subscriptions.push({symbol,...o});return async()=>{};},latest:async()=>{throw Error('fixture quote unavailable');},restBlockedUntil:()=>blocked};
  const chart={setCandles:r=>paints.push(Array.from(r)),refreshCandles:r=>paints.push(Array.from(r)),prependCandles:r=>paints.push(Array.from(r)),updateCandle:r=>paints.push([r]),captureViewport:()=>viewport,restoreViewport:v=>{restored.push(v);return true;},onVisibleRange:f=>{rangeCb=f;return()=>{};}};
- const controller=ctx.controllerFactory({feed,chart,nativeSeed,goldHistory,onDeepHistory,now:()=>clock,onDisplay:d=>displays.push(d),onQuote:q=>quotes.push(q),onHistory:(state,c)=>histories.push({state,...c})});
+ const controller=ctx.controllerFactory({feed,chart,nativeSeed,goldHistory,onDeepHistory,quickGoldStart,now:()=>clock,onDisplay:d=>displays.push(d),onQuote:q=>quotes.push(q),onHistory:(state,c)=>histories.push({state,...c})});
  const flush=async()=>{for(let i=0;i<20;i++)await Promise.resolve();};
  const advance=async ms=>{clock+=ms;for(const [id,t] of [...timers])if(t.at<=clock){timers.delete(id);void t.fn();}await flush();};
  return {controller,requests,pending,subscriptions,paints,displays,quotes,histories,restored,viewport:v=>viewport=v,row,advance,flush,range:r=>rangeCb(r),hold:r=>hold=r,older:v=>olderHold=v,fail:r=>fail=r,block:v=>blocked=v,now:()=>clock,jump:ms=>{clock+=ms;}};
@@ -92,4 +92,34 @@ test('Gold archives survive switching and 30-second native expiry while remainin
   assert.equal(h.controller.candles()[0].openTime,old.openTime);
   h.controller.suspend();await h.controller.open('XAUUSD','60');assert.equal(h.controller.candles()[0].provider,'biquote');
  }finally{await h.controller.dispose();}
+});
+
+test('cold Gold draws the small batch first, then expands; slow M5 retains M1 until ready',async()=>{
+ const base=harness(),h=harness({quickGoldStart:true});
+ try{
+  base.hold('1');const before=base.controller.open('XAUUSD','1');await base.flush();
+  assert.equal(base.pending[0].q.count,1000);base.jump(3200);base.pending.shift().resolve([base.row('XAUUSD','1')]);await before;
+  h.hold('1');const first=h.controller.open('XAUUSD','1');await h.flush();
+  assert.equal(h.pending[0].q.count,50);assert.equal(h.controller.displayed(),null);
+  h.jump(600);h.pending.shift().resolve([h.row('XAUUSD','1')]);await first;
+  assert.equal(base.displays[0].firstRenderMs,3200);assert.equal(h.displays[0].firstRenderMs,600);assert.equal(h.displays.at(-1).mode,'provider-quick');
+  await h.advance(150);assert.equal(h.pending[0].q.count,1000);h.pending.shift().resolve([h.row('XAUUSD','1',-1),h.row('XAUUSD','1')]);await h.flush();assert.equal(h.controller.candles().length,2);
+  const painted=h.paints.length;h.hold('5');const switching=h.controller.open('XAUUSD','5');await h.flush();
+  assert.equal(h.controller.displayed().resolution,'1');assert.equal(h.paints.length,painted);assert.equal(h.histories.at(-1).state,'loading');assert.equal(h.pending[0].q.resolution,'5');
+  h.pending.shift().resolve([h.row('XAUUSD','5')]);await switching;assert.equal(h.controller.displayed().resolution,'5');assert.ok(h.paints.at(-1).every(r=>r.resolution==='5'));
+  h.hold(null);await h.controller.open('XAUUSD','1');assert.equal(h.controller.displayed().resolution,'1');
+ }finally{await base.controller.dispose();await h.controller.dispose();}
+});
+
+test('a quote-only 503 leaves the separate candle request available and backs off quotes',async()=>{
+ const html=renderWorkspace('https://www.pipsepaisa.com','fixture-1234567890123456'),start=html.lastIndexOf("(()=>{'use strict';",html.indexOf('const intervals=Object.freeze')),end=html.indexOf('})();',html.indexOf("Object.defineProperty(globalThis,'PSPBiquoteCore'"))+5;
+ const ctx=vm.createContext({URLSearchParams,AbortController,AbortSignal});vm.runInContext(html.slice(start,end),ctx);
+ let quotes=0,histories=0;const now=Date.UTC(2026,11,17,15);
+ const feed=ctx.PSPBiquoteCore.createBiquoteRest({clock:()=>now,fetcher:async url=>{
+  if(!url.includes('/ohlc?')){quotes++;return {ok:false,status:503,headers:new Headers()};}
+  histories++;return {ok:true,json:async()=>({symbol:'XAUUSD',interval:'1m',bars:[{openTime:new Date(now-60000).toISOString(),open:2500,high:2501,low:2499,close:2500,volume:1,isOpen:false}]})};
+ }});
+ await assert.rejects(()=>feed.latest('XAUUSD'),{status:503});assert.equal(feed.restBlockedUntil(),0);
+ assert.equal((await feed.candles('XAUUSD','1',50)).length,1);
+ await assert.rejects(()=>feed.latest('XAUUSD'),{status:503});assert.equal(quotes,1);assert.equal(histories,1);
 });
