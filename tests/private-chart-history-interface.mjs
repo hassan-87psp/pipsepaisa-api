@@ -200,4 +200,22 @@ try{
  console.log('UNIFIED_BROWSER_FIXTURE_ACCEPTANCE',JSON.stringify({unifiedResults,realNativeHistory:true,controlledArchive:true,retainedIframe:true}));
  await f.locator('#record-mode').click();assert.match(await f.locator('body').getAttribute('class'),/recording/);await f.locator('#record-mode').click();await f.locator('#chart-fullscreen').click();await page.waitForFunction(()=>!!document.fullscreenElement);await f.locator('#chart-fullscreen').click();
  assert.deepEqual(errors,[]);console.log('HISTORY_INTERFACE_ACCEPTANCE',JSON.stringify({sizes,genuineInitial:true,archiveFixtureOnly:true,actualSelectedCoordinates:true,keyboard:true,oldestLatest:true,customRange:true,drawingsPreserved:true,indicatorPreserved:true,recording:true,fullscreen:true}));
+
+ // Position-only acceptance: actual placement, level dragging and retained anchors across viewport/timeframe changes.
+ await f.locator('#interval-open').click();await f.locator('#interval-list').getByRole('button',{name:'5m',exact:true}).click();await f.locator('#displayed-timeframe[data-displayed-resolution="5"]').waitFor({timeout:45000});await f.locator('#latest-bottom').click();
+ const readTrade=kind=>page.evaluate(kind=>window.fixtureRows.find(r=>r.kind===kind),kind);
+ const projectTrade=row=>area.evaluate((_,points)=>points.map(p=>window.__fixtureChart.project(p)),row.points);
+ for(const [kind,dir] of [['long-position',1],['short-position',-1]]){
+  await f.locator('[data-tool-group="measure"]').click();await f.locator('[data-drawing="'+kind+'"]').click();
+  const box=await area.boundingBox(),mid=Math.round(box.height*.48);await area.click({position:{x:400,y:mid}});
+  await page.waitForFunction(kind=>window.fixtureRows.some(r=>r.kind===kind),kind);let trade=await readTrade(kind);assert.ok((trade.points[1].price-trade.points[0].price)*dir>0&&(trade.points[0].price-trade.points[2].price)*dir>0);
+  for(const [index,dy] of [[1,-dir*20],[2,dir*15],[0,-dir*10]]){
+   const before=trade,ps=await projectTrade(trade),x=(ps[0].x+ps[1].x)/2,y=ps[index].y;const bounds=await area.boundingBox();await page.mouse.move(bounds.x+x,bounds.y+y);await page.mouse.down();await page.mouse.move(bounds.x+x,bounds.y+y+dy,{steps:6});await page.mouse.up();
+   await page.waitForFunction(({kind,index,price})=>window.fixtureRows.find(r=>r.kind===kind)?.points[index].price!==price,{kind,index,price:before.points[index].price});trade=await readTrade(kind);assert.equal(trade.points[index].time,before.points[index].time);for(let i=0;i<3;i++)if(i!==index)assert.deepEqual(trade.points[i],before.points[i]);assert.ok((trade.points[index].price-before.points[index].price)*(-dy)>0);
+  }
+  const ratio=await area.evaluate((_,row)=>window.PSPChartCore.positionTradeMetrics(row.kind,row.points)?.ratio,trade);assert.ok(Number.isFinite(ratio)&&ratio>0);
+ }
+ const positions=await page.evaluate(()=>window.fixtureRows.filter(r=>r.kind.endsWith('-position')));assert.equal(positions.length,2);
+ await area.evaluate(()=>{window.__fixtureChart.zoom(.8);window.__fixtureChart.pan(-1);});await page.waitForTimeout(100);for(const row of positions){const projected=await projectTrade(row);assert.ok(projected.every(p=>p&&Number.isFinite(p.x)&&Number.isFinite(p.y)));}assert.deepEqual(await page.evaluate(()=>window.fixtureRows.filter(r=>r.kind.endsWith('-position'))),positions);
+ await f.locator('#interval-open').click();await f.locator('#interval-list').getByRole('button',{name:'1m',exact:true}).click();await f.locator('#displayed-timeframe[data-displayed-resolution="1"]').waitFor({timeout:45000});assert.deepEqual(await page.evaluate(()=>window.fixtureRows.filter(r=>r.kind.endsWith('-position'))),positions);for(const row of positions){const projected=await projectTrade(row);assert.ok(projected.every(p=>p&&Number.isFinite(p.x)&&Number.isFinite(p.y)));}assert.deepEqual(errors,[]);console.log('LONG_SHORT_POSITION_BROWSER_ACCEPTANCE passed');
 }finally{await browser.close();}

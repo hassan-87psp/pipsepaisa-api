@@ -18,7 +18,7 @@ test('premium chart remains responsive, independently styled and carries all ind
  assert.match(template,/data-theme=dark/);
  const defs=template.match(/const INDICATOR_DEFS=Object\.freeze\((\{[^\n]+?\})\);/);
  assert.ok(defs);
- assert.equal(Object.keys(JSON.parse(defs[1])).length,36);
+ assert.equal(Object.keys(JSON.parse(defs[1])).length,37);assert.ok(JSON.parse(defs[1]).Volume.pane);
 });
 test('workspace stylesheet stays consolidated with one token source and no repeated selector blocks',()=>{
  const css=template.slice(template.indexOf('<style>')+7,template.indexOf('</style>'));
@@ -29,9 +29,11 @@ test('workspace stylesheet stays consolidated with one token source and no repea
   for(const prop of m[2].split(';').map(d=>d.split(':')[0])){const key=context+m[1]+'|'+prop;assert.ok(!seen.has(key),'repeated declaration '+key);seen.set(key,true);}}
  assert.ok(seen.size>500);
 });
+test('the rendered workspace stays well inside the 900,000 characters the released shell accepts',async()=>{
+ const {renderWorkspace}=await import('../api/private-chart.mjs'),size=renderWorkspace('https://www.pipsepaisa.com','n'.repeat(36)).length;assert.ok(size<840000,'rendered workspace is '+size+' characters');
+});
 test('stream retry is never abandoned and initial density follows pane width',()=>{
  assert.doesNotMatch(template,/s\.failures>=4/);assert.match(template,/Math\.min\(60000,/);assert.match(template,/silent&&\(s\.marketClosed\|\|s\.silentRetries>=4\)/);
  assert.match(template,/function recentDensity\(\)/);assert.doesNotMatch(template,/fitRecent\(count=110\)/);
- assert.ok(template.length<540000,'protected response headroom');
  assert.match(template,/worker-src blob:/);assert.doesNotMatch(template,/unsafe-eval/);
 });
