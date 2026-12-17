@@ -1,0 +1,11 @@
+import {test} from 'node:test';
+import assert from 'node:assert/strict';
+import vm from 'node:vm';
+import {renderWorkspace} from '../api/private-chart.mjs';
+const html=renderWorkspace('https://www.pipsepaisa.com','fixture-owner-1234567890');
+const a=html.indexOf('const PROFESSIONAL_TEXT='),b=html.indexOf('function drawingShapeHit',a);
+const {annotationGeometry:g,annotationFont}=vm.runInNewContext(html.slice(a,b)+';({annotationGeometry,annotationFont})');
+const points=[{time:100,price:20},{time:200,price:25}],project=p=>({x:p.time,y:p.price*10}),moved=p=>({x:p.time+80,y:p.price*10+30}),base={points,color:'#123456',style:{text:'One two three four five six seven\nSecond line',textWidth:100,textSize:16,fontFamily:'Georgia',bold:true,italic:true}};
+test('text layout wraps, respects newlines, font, and alignment',()=>{const row={...base,kind:'text'},v=g(row,project,800,600);assert.equal(v.w,100);assert.ok(v.lines.length>2);assert.match(annotationFont(row.style),/italic bold 16px Georgia/);assert.equal(g({...row,style:{...row.style,wrap:false}},project,800,600).lines.length,2);assert.equal(g({...row,style:{...row.style,textAlign:'left'}},project,800,600).x,100);});
+test('chart and screen anchors remain distinct across viewport changes',()=>{const row={...base,kind:'anchored-text',style:{...base.style,screenAnchor:[.3,.4]}};const v=g(row,project,800,600),w=g(row,()=>null,800,600);assert.equal(v.x,w.x);assert.equal(v.y,w.y);assert.equal(v.x,240);assert.equal(v.y,240);const chart={...base,kind:'text'};assert.equal(g(chart,moved,800,600).x-g(chart,project,800,600).x,80);});
+test('price label retains live anchor price with custom text and callout retains link',()=>{const v=g({...base,kind:'price-label'},project,800,600,p=>p.toFixed(2));assert.match(v.value,/^20\.00\n/);assert.equal(g({...base,kind:'callout'},project,800,600).linked,true);});
