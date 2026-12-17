@@ -90,14 +90,12 @@ try{
  }
  await page.setViewportSize({width:1440,height:900});
  await f.locator('#interval-open').click();
- assert.deepEqual(await f.locator('[data-archive-resolution]').evaluateAll(nodes=>nodes.map(n=>n.dataset.archiveResolution)),['2','3','10','20','45']);
- await f.locator('[data-archive-resolution="20"]').click();await page.waitForFunction(()=>window.derivedRequests.length===1);
- assert.deepEqual(await page.evaluate(()=>window.derivedRequests[0]),{symbol:'XAUUSD',resolution:'20'});
- await page.evaluate(()=>window.derivedRequests.length=0);
+ assert.equal(await f.locator('[data-archive-resolution]').count(),0,'every interval is a live chart timeframe');
+ await f.locator('#interval-list').getByRole('button',{name:'20m',exact:true}).click();await f.locator('#displayed-timeframe[data-displayed-resolution="20"]').waitFor({timeout:45000});
  const nativeFrame=await page.locator('#chartframe').elementHandle();
  await f.locator('body').evaluate(e=>{e.dataset.unifiedInstance='retained';});
  const unifiedResults=[];
- for(const [res,label,targetName] of [['60','1h','H1'],['120','2h','H2'],['180','3h','H3'],['240','4h','H4'],['360','6h','H6'],['480','8h','H8'],['720','12h','H12'],['D','1d','D1'],['W','1w','W1'],['M','1mo','MN1']]){
+ for(const [res,label,targetName] of [['60','1h','H1'],['120','2h','H2'],['180','3h','H3'],['240','4h','H4'],['360','6h','H6'],['480','8h','H8'],['720','12h','H12'],['D','1D','D1'],['W','1W','W1'],['M','1M','MN1']]){
   await f.locator('#interval-open').click();await f.locator('#interval-list').getByRole('button',{name:label,exact:true}).click();
   await f.locator('#displayed-timeframe[data-displayed-resolution="'+res+'"]').waitFor({timeout:45000});
   const old=targetName==='MN1'?Date.UTC(2020,0,1):Date.UTC(2020,0,6);
