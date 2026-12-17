@@ -11,7 +11,7 @@ const ctx=vm.createContext({AbortController,AbortSignal,Intl});vm.runInContext(h
 const {candleCountdown,goldTrading}=ctx.api,left=(at,resolution,{symbol='XAUUSD',age=0,marketState='open',behind=0}={})=>{const t=Date.parse(at);return candleCountdown(symbol,resolution,{symbol,time:t-age,marketState,behind},t);};
 test('every timeframe counts down to its own close on an ordinary trading day',()=>{
  const at='2026-12-16T09:07:20Z',expected={1:'00:40',2:'00:40',3:'01:40',5:'02:40',10:'02:40',15:'07:40',20:'12:40',30:'22:40',45:'37:40',60:'52:40',120:'52:40',180:'02:52:40',240:'02:52:40',360:'02:52:40',480:'06:52:40',720:'02:52:40',D:'14:52:40',W:'4d 14:52:40',M:'15d 14:52:40'};
- const offered=[...html.match(/<select class="resolution-compact" id="resolution".*?<\/select>/s)[0].matchAll(/value="(\w+)"/g)].map(m=>m[1]);assert.deepEqual(offered.sort(),Object.keys(expected).sort(),'every offered timeframe is covered');
+ const offered=[...html.match(/<select class="?resolution-compact"? id="?resolution"?.*?<\/select>/s)[0].matchAll(/value="?(\w+)"?/g)].map(m=>m[1]);assert.deepEqual(offered.sort(),Object.keys(expected).sort(),'every offered timeframe is covered');
  for(const [resolution,text] of Object.entries(expected))assert.equal(left(at,resolution),text,resolution);});
 test('a candle that trading stops inside ends at that stop',()=>{
  assert.equal(left('2026-12-16T21:30:00Z','60'),'28:00','daily stop 21:58 UTC in winter');

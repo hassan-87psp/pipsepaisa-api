@@ -12,7 +12,7 @@ function fixture(){
  const result=()=>({title:'Test',shortTitle:'Test',overlay:true,from:0,full:true,bars:rows.length,plots:[{title:'Test',kind:'plot',display:15,style:'line',offset:0,showLast:null,color:'#000000',width:2,points:rows.map(r=>({time:r.time,value:r.close}))}],shapes:[],candles:[],fills:[],backgrounds:[],barColors:[],lines:[],boxes:[],labels:[],polylines:[],linefills:[],tables:[],warnings:[],logs:[],alerts:[],alertEvents:[]});
  const transport={mode:'fixture',stop(){},async call(m){if(m.op==='feed'){feedTimes.push([...m.columns.t]);return {};}if(m.op==='open'||m.op==='calc'){if(hold&&hold.op===m.op){const h=hold;hold=null;h.started();await h.wait;}if(m.op==='open')return {result:result(),kind:'indicator',conditions:[]};if(fail){const e=fail;fail=null;throw Error(e);}return {result:result()};}if(m.op==='close')closed.push(m.id);return {};}};
  const layer=createPineLayer({chart,LWC:{LineSeries:'line'},root:node(),transport,rows:()=>rows,context:()=>({symbol:{ticker:'XAUUSD'},timeframe:tf,seconds:60}),indexOf:t=>rows.findIndex(r=>r.time===t),rowAt:i=>rows[i],timeAt:i=>rows[i]?.time,size:()=>rows.length,priceSeries:()=>price,header:()=>null,formatPrice:v=>String(v),barColors(){},dropBarColors(){},onError:(id,e)=>errors.push(e),onAlert(){}});
- return {layer,errors,closed,feedTimes,switchTo(t,step,base){rows=candles(step,base);tf=t;layer.dataChanged();},delay(op='calc'){let started,release;const entered=new Promise(r=>started=r),wait=new Promise(r=>release=r);hold={started,wait,op};return {entered,release};},fail(e){fail=e;},dispose(){layer.dispose();globalThis.document=saved;}};
+ return {transport,layer,errors,closed,feedTimes,switchTo(t,step,base){rows=candles(step,base);tf=t;layer.dataChanged();},delay(op='calc'){let started,release;const entered=new Promise(r=>started=r),wait=new Promise(r=>release=r);hold={started,wait,op};return {entered,release};},fail(e){fail=e;},dispose(){layer.dispose();globalThis.document=saved;}};
 }
 test('superseded failing calculation must not remove the active instance',async()=>{const h=fixture();try{
  await h.layer.apply({id:'one',source:'fixture'});const d=h.delay(),running=h.layer.refresh();await d.entered;
@@ -62,4 +62,28 @@ test('a refused request never becomes missing market data',async()=>{const h=ser
  const item=h.layer.items()[0];assert.match(item.error,/Waiting for XAUUSD 15 history/);assert.ok(h.calcs.every(c=>c.series),'the script never ran with the series marked unavailable');
  item.retryAt=0;await h.layer.refresh();assert.equal(h.layer.items()[0].error,null);assert.equal(h.calcs.at(-1).series.length,40);
  }finally{h.dispose();}
+});
+
+test('worker reset retains the draft, identity and hidden state and opens a fresh session',async()=>{
+ const h=fixture();try{
+  await h.layer.apply({id:'one',source:'fixture',input_overrides:{n:8}});h.layer.hide('one',true);
+  const item=h.layer.items()[0];h.transport.onReset();
+  assert.equal(item.ready,false);assert.equal(item.reopen,true);assert.match(h.errors[0],/paused/i);
+  item.retryAt=0;await h.layer.refresh();
+  assert.equal(h.layer.items()[0],item);assert.equal(item.reopen,false);assert.equal(item.ready,true);
+  assert.equal(item.draft.input_overrides.n,8);assert.equal(item.series[0].options.visible,false);assert.equal(item.error,null);
+  assert.deepEqual(h.closed,[]);
+ }finally{h.dispose();}
+});
+test('timeframe cancellation retires busy workers only and ignores late messages',async()=>{
+ const {createPineTransport}=await import('../lib/pine-chart.mjs');
+ const prior=globalThis.Worker,workers=[];
+ globalThis.Worker=class {constructor(){workers.push(this);}postMessage(x){this.id=x.id;}terminate(){this.dead=true;}};
+ const t=createPineTransport({workerSource:()=>''});
+ try{
+  const pending=t.call({op:'calc'});assert.ok(t.cancel());await assert.rejects(pending,/changed/);
+  assert.ok(workers[0].dead);const current=t.call({op:'open'});
+  for(const w of workers)w.onmessage({data:{id:w.id,ok:true,value:w===workers[1]?'current':'stale'}});
+  assert.equal(await current,'current');assert.equal(t.cancel(),false);assert.ok(!workers[1].dead);
+ }finally{t.stop();globalThis.Worker=prior;}
 });

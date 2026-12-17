@@ -153,3 +153,25 @@ test('diagnostics identify line, column and cause; inventory lists supported and
  bad('x=close+\nplot(x)',/Line \d, column \d+/);bad('x="a"+1\nplot(close)',/Line 3, column 6: Operator \+ cannot combine/);bad('plot(ta.sma(close))',/Line 3, column \d+: Missing required parameter length/);bad('plot(ta.sma(close,5,6))',/Too many arguments/);bad('plot(ta.sma(src=close,length=3))',/Unexpected parameter src/);bad('plot(ta.sma("x",3))',/Argument type mismatch/);bad('int x="a"\nplot(close)',/Cannot assign string to int/);bad('x=1\nx=2\nplot(x)',/already declared/);bad('y:=2\nplot(close)',/Unknown or unsupported variable y/);bad('if close>open\nplot(close)',/Expected an indented block/);bad('x="abc\nplot(close)',/Unterminated string/);bad('f(x)=>\n    g := x\nplot(f(1))',/Unknown or unsupported variable g/);bad('g=1\nf(x)=>\n    g := x\n    x\nplot(f(1))',/Cannot modify global variable/);bad('unused(x)=>missing(x)\nplot(close)',/Unsupported function missing/);
  const i=p.inventory();assert.ok(i.functions.length>380);for(const n of ['ta.supertrend','request.security_lower_tf','strategy.exit','matrix.inv','polyline.new'])assert.ok(i.functions.includes(n));assert.ok(i.unsupported['request.financial']&&!i.functions.includes('request.financial'));
 });
+test('nested request machines charge only the current execution, even after idle time',()=>{
+ const src=v6+'f() =>\n    float n = 0\n    for i = 1 to 100\n        n += close\n    n\nplot(request.security(syminfo.tickerid,"3",request.security(syminfo.tickerid,"6",f())))';
+ const run=p.start(p.compile(src),{live:true,timeframe:'1',symbol:{ticker:'XAUUSD'}});
+ const rows=walk(60);run.update(rows);assert.equal(run.machine.children.size,2);
+ const old=run.machine.budget;old.deadline=Date.now()-1;old.next=old.ops;
+ const spent=old.ops;rows.at(-1).close+=.01;
+ assert.equal(run.update(rows).from,59);assert.equal(old.ops,spent);
+ for(const m of run.machine.children.values())assert.equal(m.budget,run.machine.budget);
+ assert.equal(run.machine.budget.limit,20000);assert.ok(run.machine.budget.ops>=100);
+ const hostile=p.start(p.compile(v6+'f() =>\n    int x = 0\n    while true\n        x += 1\n    x\nplot(request.security(syminfo.tickerid,"3",f()))'),{timeframe:'1',timeLimit:5});
+ assert.throws(()=>hostile.update(rows),/time limit/);
+});
+test('cached HTF extremes roll back, and revisions, gaps and changed trading schedules recalculate',()=>{
+ const program=p.compile(v6+'[h,l,c]=request.security(syminfo.tickerid,"15",[high,low,close])\nplot(h)\nplot(l)\nplot(c)\nplot(volume)');
+ const opts={timeframe:'1',live:true,symbol:{ticker:'XAUUSD'}},s=p.start(program,opts),rows=walk(299);
+ const check=()=>{const u=s.update(rows,opts);assert.deepEqual(s.result().plots,p.run(program,rows,{},opts).plots);return u;};
+ check();const cold=s.machine.budget.ops,original={...rows.at(-1)};
+ Object.assign(rows.at(-1),{high:2000,low:1});assert.equal(check().from,298);
+ assert.ok(s.machine.budget.ops<cold);Object.assign(rows.at(-1),original);check();
+ rows[7].volume++;assert.equal(check().from,0);const [gap]=rows.splice(-3,1);check();
+ opts.tradingSchedule={closedIntervals:[[gap.time,gap.time+60]]};assert.equal(check().from,0);check();
+});
