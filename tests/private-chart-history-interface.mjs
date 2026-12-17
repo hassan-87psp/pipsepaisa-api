@@ -67,7 +67,7 @@ try{
  assert.equal(await f.locator('[data-drawing]').evaluateAll(xs=>new Set(xs.map(x=>x.dataset.drawing)).size),71);
  await f.locator('[data-drawing="rectangle"]').click();const rectBox=await area.boundingBox();await page.mouse.move(rectBox.x+180,rectBox.y+130);await page.mouse.down();await page.mouse.move(rectBox.x+320,rectBox.y+240,{steps:12});await page.mouse.up();await page.waitForFunction(()=>window.fixtureRows.length===1);assert.equal(await page.evaluate(()=>window.fixtureRows[0].points.length),2);await f.locator('#draw-undo').click();await page.waitForFunction(()=>window.fixtureRows.length===0);console.log('RECTANGLE_DRAG_CREATION_FIXTURE passed');
  await f.locator('[data-drawing="rectangle"]').click();await area.click({position:{x:180,y:130}});await area.click({position:{x:320,y:240}});await page.waitForFunction(()=>window.fixtureRows.length===1);const drawings=await page.evaluate(()=>window.fixtureRows);
- await f.locator('#indicators-open').click();await f.locator('#indicator-add').click();await f.locator('.indicator-row').waitFor();await f.locator('#indicator-dialog .dialog-close').click();
+ await f.locator('#indicators-open').click();await f.locator('[data-study="SMA"]').click();await f.locator('[data-study-section="chart"]').click();await f.locator('.indicator-row').waitFor();await f.locator('#indicator-dialog .dialog-close').click();
  await page.waitForFunction(()=>window.archiveRequests.some(r=>r.interval==='1m'));
  const first=await page.evaluate(()=>window.archiveRequests.find(r=>r.interval==='1m').before),genuine=captured.get('1m').bars;assert.ok(genuine.some(b=>Date.parse(b.openTime)===first));
  await f.locator('#history-status[data-first="'+(first-120*60000)+'"]').waitFor({state:'attached',timeout:15000});
