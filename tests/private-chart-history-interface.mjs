@@ -3,6 +3,8 @@ import {chromium} from 'playwright';
 import {mkdir} from 'node:fs/promises';
 import {renderWorkspace} from '../api/private-chart.mjs';
 import access from '../lib/private-chart-access.cjs';
+// This test switches between provider symbols; the released chart offers Gold only.
+process.env.PSP_CHART_SYMBOLS='*';
 const {createHandler}=access;
 const nonce='fixture-owner-1234567890',origin='https://www.pipsepaisa.com';
 function response(){return{code:0,body:null,headers:{},setHeader(k,v){this.headers[k]=v},status(v){this.code=v;return this},json(v){this.body=v;return this},end(){return this}}}
@@ -88,14 +90,12 @@ try{
  }
  await page.setViewportSize({width:1440,height:900});
  await f.locator('#interval-open').click();
- assert.deepEqual(await f.locator('[data-archive-resolution]').evaluateAll(nodes=>nodes.map(n=>n.dataset.archiveResolution)),['2','3','10','20','45']);
- await f.locator('[data-archive-resolution="20"]').click();await page.waitForFunction(()=>window.derivedRequests.length===1);
- assert.deepEqual(await page.evaluate(()=>window.derivedRequests[0]),{symbol:'XAUUSD',resolution:'20'});
- await page.evaluate(()=>window.derivedRequests.length=0);
+ assert.equal(await f.locator('[data-archive-resolution]').count(),0,'every interval is a live chart timeframe');
+ await f.locator('#interval-list').getByRole('button',{name:'20m',exact:true}).click();await f.locator('#displayed-timeframe[data-displayed-resolution="20"]').waitFor({timeout:45000});
  const nativeFrame=await page.locator('#chartframe').elementHandle();
  await f.locator('body').evaluate(e=>{e.dataset.unifiedInstance='retained';});
  const unifiedResults=[];
- for(const [res,label,targetName] of [['60','1h','H1'],['120','2h','H2'],['180','3h','H3'],['240','4h','H4'],['360','6h','H6'],['480','8h','H8'],['720','12h','H12'],['D','1d','D1'],['W','1w','W1'],['M','1mo','MN1']]){
+ for(const [res,label,targetName] of [['60','1h','H1'],['120','2h','H2'],['180','3h','H3'],['240','4h','H4'],['360','6h','H6'],['480','8h','H8'],['720','12h','H12'],['D','1D','D1'],['W','1W','W1'],['M','1M','MN1']]){
   await f.locator('#interval-open').click();await f.locator('#interval-list').getByRole('button',{name:label,exact:true}).click();
   await f.locator('#displayed-timeframe[data-displayed-resolution="'+res+'"]').waitFor({timeout:45000});
   const old=targetName==='MN1'?Date.UTC(2020,0,1):Date.UTC(2020,0,6);
@@ -123,7 +123,7 @@ try{
  await f.locator('button[data-resolution="120"]').click();
  await f.locator('#displayed-timeframe[data-displayed-resolution="120"]').waitFor({timeout:45000});
  assert.equal(await f.locator('button[data-resolution="120"]').getAttribute('aria-pressed'),'true');
- assert.equal(await f.locator('.timeframes [data-resolution]').count(),14);
+ assert.equal(await f.locator('.timeframes [data-resolution]').count(),19);
  assert.equal(await f.locator('#capture-top').isVisible(),true);
  await f.locator('#capture-top').click();assert.match(await f.locator('#captured-chart').getAttribute('src'),/^data:image\/png;base64,/);await f.locator('#capture-dialog .dialog-close').click();
  await f.locator('#chart-type-open').click();assert.equal(await f.locator('[data-chart-type] svg').count(),9);
@@ -195,7 +195,7 @@ try{
   }
  }
  await page.setViewportSize({width:1440,height:900});if(await f.locator('body').getAttribute('data-theme')!=='light')await toggleTheme();
- console.log('PSP_COMPACT_WORKSPACE_ACCEPTANCE',JSON.stringify({visual,liveFavorites:14,styleIcons:9,directCapture:true,directReplay:true,archiveFixtureOnly:true}));
+ console.log('PSP_COMPACT_WORKSPACE_ACCEPTANCE',JSON.stringify({visual,liveFavorites:19,styleIcons:9,directCapture:true,directReplay:true,archiveFixtureOnly:true}));
 
  console.log('UNIFIED_BROWSER_FIXTURE_ACCEPTANCE',JSON.stringify({unifiedResults,realNativeHistory:true,controlledArchive:true,retainedIframe:true}));
  await f.locator('#record-mode').click();assert.match(await f.locator('body').getAttribute('class'),/recording/);await f.locator('#record-mode').click();await f.locator('#chart-fullscreen').click();await page.waitForFunction(()=>!!document.fullscreenElement);await f.locator('#chart-fullscreen').click();

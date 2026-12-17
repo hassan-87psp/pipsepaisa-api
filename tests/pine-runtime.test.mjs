@@ -29,7 +29,7 @@ test('alertcondition reports historical confirmed-bar matches, not notification 
  assert.deepEqual(r.alerts,[{title:'High',message:'Condition',count:2,last:108}]);
 });
 test('recursive functions and unemulated account rules fail closed',()=>{
- for(const s of ['indicator("x")\nf(x) => f(x)\nplot(f(close))','strategy("x")\nstrategy.risk.max_drawdown(5,strategy.cash)','indicator("x")\nstrategy.entry("L",strategy.long)'])assert.throws(()=>p.compile('//@version=6\n'+s),/unsupported|requires a strategy/i);
+ for(const s of ['indicator("x")\nf(x) => f(x)\nplot(f(close))','strategy("x")\nstrategy.risk.max_drawdown(5,"shares")\nrequest.seed("a","b",close)','indicator("x")\nstrategy.entry("L",strategy.long)'])assert.throws(()=>p.compile('//@version=6\n'+s),/unsupported|requires a strategy/i);
 });
 
 test('cross detects both directions and pivots appear only after confirmation',()=>{

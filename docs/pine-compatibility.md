@@ -20,7 +20,7 @@ Pine v5 and v6: typed and qualified declarations, `var`/`varip`, tuples, `if`/`s
 
 262,144 source characters, 240,000 syntax nodes, 300 million operations, 30 million allocated elements and 20 seconds per calculation, 100,000 elements per collection, 64 plots, 500 lines/boxes/labels, 100 polylines, 40 requested series, 10 instances per chart.
 
-## Functions (430)
+## Functions (439)
 
 - **(global)** (40): alert, alertcondition, barcolor, bgcolor, bool, box, color, dayofmonth, dayofweek, fill, fixnan, float, hline, hour, indicator, input, int, label, line, linefill, max_bars_back, minute, month, na, nz, plot, plotarrow, plotbar, plotcandle, plotchar, plotshape, second, strategy, string, table, time, time_close, timestamp, weekofyear, year
 - **array** (55): abs, avg, binary_search, binary_search_leftmost, binary_search_rightmost, clear, concat, copy, covariance, every, fill, first, from, get, includes, indexof, insert, join, last, lastindexof, max, median, min, mode, new, new_bool, new_box, new_color, new_float, new_int, new_label, new_line, new_linefill, new_string, new_table, percentile_linear_interpolation, percentile_nearest_rank, percentrank, pop, push, range, remove, reverse, set, shift, size, slice, some, sort, sort_indices, standardize, stdev, sum, unshift, variance
@@ -34,7 +34,7 @@ Pine v5 and v6: typed and qualified declarations, `var`/`varip`, tuples, `if`/`s
 - **log** (3): error, info, warning
 - **map** (11): clear, contains, copy, get, keys, new, put, put_all, remove, size, values
 - **math** (24): abs, acos, asin, atan, avg, ceil, cos, exp, floor, log, log10, max, min, pow, random, round, round_to_mintick, sign, sin, sqrt, sum, tan, todegrees, toradians
-- **matrix** (47): add_col, add_row, avg, col, columns, concat, copy, det, diff, elements_count, fill, get, inv, is_antidiagonal, is_antisymmetric, is_binary, is_diagonal, is_identity, is_square, is_stochastic, is_symmetric, is_triangular, is_zero, kron, max, median, min, mode, mult, new, pinv, pow, rank, remove_col, remove_row, reshape, reverse, row, rows, set, sort, submatrix, sum, swap_columns, swap_rows, trace, transpose
+- **matrix** (49): add_col, add_row, avg, col, columns, concat, copy, det, diff, eigenvalues, eigenvectors, elements_count, fill, get, inv, is_antidiagonal, is_antisymmetric, is_binary, is_diagonal, is_identity, is_square, is_stochastic, is_symmetric, is_triangular, is_zero, kron, max, median, min, mode, mult, new, pinv, pow, rank, remove_col, remove_row, reshape, reverse, row, rows, set, sort, submatrix, sum, swap_columns, swap_rows, trace, transpose
 - **polyline** (2): delete, new
 - **request** (2): security, security_lower_tf
 - **runtime** (1): error
@@ -42,11 +42,11 @@ Pine v5 and v6: typed and qualified declarations, `var`/`varip`, tuples, `if`/`s
 - **strategy** (10): cancel, cancel_all, close, close_all, convert_to_account, convert_to_symbol, default_entry_qty, entry, exit, order
 - **strategy.closedtrades** (16): commission, entry_bar_index, entry_comment, entry_id, entry_price, entry_time, exit_bar_index, exit_comment, exit_id, exit_price, exit_time, max_drawdown, max_runup, profit, profit_percent, size
 - **strategy.opentrades** (11): commission, entry_bar_index, entry_comment, entry_id, entry_price, entry_time, max_drawdown, max_runup, profit, profit_percent, size
-- **strategy.risk** (1): allow_entry_in
+- **strategy.risk** (6): allow_entry_in, max_cons_loss_days, max_drawdown, max_intraday_filled_orders, max_intraday_loss, max_position_size
 - **syminfo** (2): prefix, ticker
-- **ta** (58): alma, atr, barssince, bb, bbw, cci, change, cmo, cog, correlation, cross, crossover, crossunder, cum, dev, dmi, ema, falling, highest, highestbars, hma, kc, kcw, linreg, lowest, lowestbars, macd, max, median, mfi, min, mode, mom, percentile_linear_interpolation, percentile_nearest_rank, percentrank, pivothigh, pivotlow, range, rci, rising, rma, roc, rsi, sar, sma, stdev, stoch, supertrend, swma, tr, tsi, valuewhen, variance, vwap, vwma, wma, wpr
+- **ta** (59): alma, atr, barssince, bb, bbw, cci, change, cmo, cog, correlation, cross, crossover, crossunder, cum, dev, dmi, ema, falling, highest, highestbars, hma, kc, kcw, linreg, lowest, lowestbars, macd, max, median, mfi, min, mode, mom, percentile_linear_interpolation, percentile_nearest_rank, percentrank, pivot_point_levels, pivothigh, pivotlow, range, rci, rising, rma, roc, rsi, sar, sma, stdev, stoch, supertrend, swma, tr, tsi, valuewhen, variance, vwap, vwma, wma, wpr
 - **table** (22): cell, cell_set_bgcolor, cell_set_height, cell_set_text, cell_set_text_color, cell_set_text_font_family, cell_set_text_formatting, cell_set_text_halign, cell_set_text_size, cell_set_text_valign, cell_set_tooltip, cell_set_width, clear, delete, merge_cells, new, set_bgcolor, set_border_color, set_border_width, set_frame_color, set_frame_width, set_position
-- **ticker** (3): modify, new, standard
+- **ticker** (4): heikinashi, modify, new, standard
 - **timeframe** (3): change, from_seconds, in_seconds
 
 ## Variables (125)
@@ -102,13 +102,11 @@ Pine v5 and v6: typed and qualified declarations, `var`/`varip`, tuples, `if`/`s
 - **xloc** (2): bar_index, bar_time
 - **yloc** (3): abovebar, belowbar, price
 
-## Refused with a reason (26)
+## Refused with a reason (17)
 
 - `input.integer`: removed from Pine v5/v6
 - `input.resolution`: removed from Pine v5/v6
 - `library`: Pine library publishing is unsupported
-- `matrix.eigenvalues`: eigen decomposition is not implemented
-- `matrix.eigenvectors`: eigen decomposition is not implemented
 - `request.currency_rate`: no currency-conversion feed is connected
 - `request.dividends`: the provider supplies price candles only
 - `request.earnings`: the provider supplies price candles only
@@ -118,13 +116,6 @@ Pine v5 and v6: typed and qualified declarations, `var`/`varip`, tuples, `if`/`s
 - `request.quandl`: the provider supplies price candles only
 - `request.seed`: the provider supplies price candles only
 - `request.splits`: the provider supplies price candles only
-- `strategy.risk.max_cons_loss_days`: this account-level risk rule is not emulated
-- `strategy.risk.max_drawdown`: this account-level risk rule is not emulated
-- `strategy.risk.max_intraday_filled_orders`: this account-level risk rule is not emulated
-- `strategy.risk.max_intraday_loss`: this account-level risk rule is not emulated
-- `strategy.risk.max_position_size`: this account-level risk rule is not emulated
-- `ta.pivot_point_levels`: not implemented
-- `ticker.heikinashi`: synthetic chart-type requests are not available from the market-data provider
 - `ticker.inherit`: synthetic chart-type requests are not available from the market-data provider
 - `ticker.kagi`: synthetic chart-type requests are not available from the market-data provider
 - `ticker.linebreak`: synthetic chart-type requests are not available from the market-data provider

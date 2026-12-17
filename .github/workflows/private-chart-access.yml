@@ -57,7 +57,7 @@ jobs:
         with:
           node-version: '22'
       - run: node scripts/pine-compatibility.mjs --check
-      - run: node --test tests/pine-runtime.test.mjs tests/pine-engine.test.mjs tests/pine-chart-lifecycle.test.mjs tests/private-chart-position.test.mjs tests/private-chart-volume.test.mjs tests/premium-ui-contract.test.cjs tests/vercel-function-modules.test.cjs tests/gold-unified-native-display.test.cjs tests/private-chart-access.test.cjs tests/trusted-indicators.test.mjs tests/private-history-archive.test.mjs tests/private-history-collector.test.mjs tests/kraken-spot-candidate.test.mjs
+      - run: node --test tests/pine-additions.test.mjs tests/shared-stream.test.mjs tests/candle-countdown.test.mjs tests/pine-runtime.test.mjs tests/pine-engine.test.mjs tests/pine-chart-lifecycle.test.mjs tests/private-chart-position.test.mjs tests/private-chart-volume.test.mjs tests/premium-ui-contract.test.cjs tests/vercel-function-modules.test.cjs tests/gold-unified-native-display.test.cjs tests/private-chart-access.test.cjs tests/trusted-indicators.test.mjs tests/private-history-archive.test.mjs tests/private-history-collector.test.mjs tests/kraken-spot-candidate.test.mjs
       - run: npm install --no-save --ignore-scripts --no-audit --no-fund playwright@1.51.1
       - run: npx playwright install --with-deps chromium
       - run: node tests/private-chart-browser.mjs

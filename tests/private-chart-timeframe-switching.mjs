@@ -5,6 +5,8 @@ const {renderWorkspace}=await import(process.env.PSP_BASELINE_WORKSPACE?'../api/
 const replayFile=process.env.PSP_REPLAY_FILE,recordFile=process.env.PSP_RECORD_FILE,controlled=!!replayFile;
 const replayResponses=controlled?new Map(JSON.parse(await readFile(replayFile,'utf8'))):null;
 import access from '../lib/private-chart-access.cjs';
+// This test switches between provider symbols; the released chart offers Gold only.
+process.env.PSP_CHART_SYMBOLS='*';
 const {createHandler}=access;
 const nonce='fixture-owner-1234567890',origin='https://www.pipsepaisa.com';
 function response(){return{code:0,body:null,headers:{},setHeader(k,v){this.headers[k]=v},status(v){this.code=v;return this},json(v){this.body=v;return this},end(){return this}}}
