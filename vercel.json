@@ -1,3 +1,6 @@
 {
-  "cleanUrls": false
+  "cleanUrls": false,
+  "functions": {
+    "api/private-chart.mjs": { "regions": ["hnd1"] }
+  }
 }
