@@ -1,6 +1,9 @@
+-- Consolidated release migration.
 -- Admin-managed premium indicators: publication, versions, access requests, grants, history, chart access and server-only source reading.
+-- Members: every account with chart access keeps its own drawings and workspace settings. Administrators: notice of new access requests.
 -- Proposal only. Apply after the owner approves. psp_private_pine_scripts is only read.
--- The single existing object that changes is the chart guest gate: rows added by an administrator do not need a broker trial.
+-- Two existing objects change: the chart guest gate (rows added by an administrator do not need a broker trial) and the session rule
+-- of the drawings table (chart access instead of the owner only; the rule that a row belongs to its account stays as it is).
 begin;
 create table psp_chart_security.protected_indicators(
  id uuid primary key default gen_random_uuid(),
@@ -40,8 +43,15 @@ create table psp_chart_security.protected_indicator_events(
  indicator_id uuid,
  user_id uuid,
  actor_id uuid,
- detail jsonb not null default '{}');
+ detail jsonb not null default '{}',
+ -- One push per request: the number is the delivery key, and the time is set once when a delivery is claimed.
+ notice uuid not null default gen_random_uuid(),
+ notified_at timestamptz);
 create index protected_indicator_events_at on psp_chart_security.protected_indicator_events(at desc);
+-- Last request an administrator has seen, for the unread count.
+create table psp_chart_security.protected_indicator_admin_seen(
+ admin_id uuid primary key references auth.users(id) on delete cascade,
+ event_id bigint not null default 0);
 create table psp_chart_security.protected_indicator_preferences(
  user_id uuid not null references auth.users(id) on delete cascade,
  indicator_id uuid not null references psp_chart_security.protected_indicators(id) on delete cascade,
@@ -54,7 +64,7 @@ create table psp_chart_security.protected_indicator_server(
  singleton boolean primary key default true check(singleton),
  key_hash bytea not null check(octet_length(key_hash)=32));
 do $$ declare t text; begin
- foreach t in array array['protected_indicators','protected_indicator_versions','protected_indicator_grants','protected_indicator_events','protected_indicator_preferences','protected_indicator_server'] loop
+ foreach t in array array['protected_indicators','protected_indicator_versions','protected_indicator_grants','protected_indicator_events','protected_indicator_admin_seen','protected_indicator_preferences','protected_indicator_server'] loop
   execute format('alter table psp_chart_security.%I enable row level security',t);execute format('revoke all on psp_chart_security.%I from public,anon,authenticated',t);
  end loop;
 end $$;
@@ -65,6 +75,25 @@ create or replace function psp_chart_security.is_chart_guest_session() returns b
 language sql stable security definer set search_path to '' as $$
 select exists(select 1 from psp_chart_security.chart_guest_access g join auth.users u on u.id=g.user_id join auth.sessions s on s.user_id=u.id join public.profiles p on p.id=u.id left join public.account_verifications v on v.user_id=u.id where g.user_id=auth.uid() and g.expires_at>now() and (g.admin_managed or v.admin_trial_expires_at>now()) and p.is_active and u.email_confirmed_at is not null and not coalesce(u.is_anonymous,false) and (u.banned_until is null or u.banned_until<now()) and s.id::text=coalesce(auth.jwt()->>'session_id','') and (s.not_after is null or s.not_after>now()) and coalesce(auth.jwt()->>'is_anonymous','true')='false')
 $$;
+
+-- Members keep their own drawings. The existing rule "user_id = auth.uid()" still decides whose rows are visible and writable.
+drop policy private_chart_owner_active_session on public.psp_private_chart_drawings;
+create policy private_chart_member_session on public.psp_private_chart_drawings as restrictive for all to authenticated
+using((select public.psp_private_chart_access_v1())) with check((select public.psp_private_chart_access_v1()));
+-- One row of chart settings per account: tool looks, layouts, watchlists and pane grid. No script and no source is stored here.
+create table public.psp_chart_workspaces(
+ user_id uuid primary key default auth.uid() references auth.users(id) on delete cascade,
+ data jsonb not null check(jsonb_typeof(data)='object' and octet_length(data::text)<=393216),
+ updated_at timestamptz not null default now());
+alter table public.psp_chart_workspaces enable row level security;
+revoke all on public.psp_chart_workspaces from public,anon,authenticated;
+grant select,insert(user_id,data),update(user_id,data) on public.psp_chart_workspaces to authenticated;
+create policy chart_workspace_own on public.psp_chart_workspaces for all to authenticated using(user_id=(select auth.uid())) with check(user_id=(select auth.uid()));
+create policy chart_workspace_session on public.psp_chart_workspaces as restrictive for all to authenticated
+using((select public.psp_private_chart_access_v1())) with check((select public.psp_private_chart_access_v1()));
+create function psp_chart_security.chart_workspace_time() returns trigger language plpgsql set search_path to '' as $$ begin new.updated_at:=clock_timestamp();return new;end $$;
+revoke all on function psp_chart_security.chart_workspace_time() from public,anon,authenticated;
+create trigger chart_workspace_time before insert or update on public.psp_chart_workspaces for each row execute function psp_chart_security.chart_workspace_time();
 
 -- The administrator role of the website, with the same live-session rules as the owner gate.
 create function psp_chart_security.is_indicator_admin() returns boolean
@@ -108,7 +137,7 @@ language sql stable security definer set search_path to '' as $$
 -- A request is possible once, and again only after approved access has expired. A refusal is final until an administrator changes it.
 create function psp_chart_security.protected_request(p_indicator uuid) returns text
 language plpgsql security definer set search_path to '' as $$
-declare g psp_chart_security.protected_indicator_grants;
+declare g psp_chart_security.protected_indicator_grants;event uuid;hook text;
 begin
  if auth.uid() is null or not public.psp_private_chart_access_v1() or not exists(select 1 from psp_chart_security.protected_indicators i where i.id=p_indicator and i.enabled and i.access_mode='approval') then raise exception 'Access denied' using errcode='42501';end if;
  insert into psp_chart_security.protected_indicator_grants(indicator_id,user_id,status,requested_at) values(p_indicator,auth.uid(),'pending',now()) on conflict do nothing;
@@ -116,7 +145,13 @@ begin
   update psp_chart_security.protected_indicator_grants set status='pending',requested_at=now(),decided_at=null,expires_at=null where indicator_id=p_indicator and user_id=auth.uid() and status='approved' and expires_at<=now();
   if not found then select status into g.status from psp_chart_security.protected_indicator_grants where indicator_id=p_indicator and user_id=auth.uid();return g.status;end if;
  end if;
- insert into psp_chart_security.protected_indicator_events(action,indicator_id,user_id,actor_id) values('requested',p_indicator,auth.uid(),auth.uid());
+ insert into psp_chart_security.protected_indicator_events(action,indicator_id,user_id,actor_id) values('requested',p_indicator,auth.uid(),auth.uid()) returning notice into event;
+ -- Push through the chart alert function, when it is installed. The request itself never depends on it.
+ begin
+  select decrypted_secret into hook from vault.decrypted_secrets where name='psp_chart_alert_hook_secret' limit 1;
+  if hook is not null then perform net.http_post(url:='https://etfolhinohgmskbfjoyh.supabase.co/functions/v1/notify-chart-alert',headers:=jsonb_build_object('Content-Type','application/json','x-hook-secret',hook),body:=jsonb_build_object('indicator_request',event),timeout_milliseconds:=45000);end if;
+ exception when others then raise warning 'Administrator push unavailable';
+ end;
  return 'pending';
 end $$;
 
@@ -131,6 +166,18 @@ begin
  insert into psp_chart_security.protected_indicator_preferences as t(user_id,indicator_id,settings,on_chart) values(auth.uid(),p_indicator,coalesce(p_settings,'{}'),coalesce(p_on_chart,true))
  on conflict(user_id,indicator_id) do update set settings=coalesce(p_settings,t.settings),on_chart=excluded.on_chart,updated_at=now();
  return true;
+end $$;
+
+-- The push function claims a notice once, with the service role. It learns who the administrators are and what was requested, nothing else.
+create function psp_chart_security.claim_indicator_request_notice(p_notice uuid) returns jsonb
+language plpgsql security definer set search_path to '' as $$
+declare result jsonb;
+begin
+ update psp_chart_security.protected_indicator_events e set notified_at=now() where e.notice=p_notice and e.action='requested' and e.notified_at is null and e.at>now()-interval '1 day'
+  and exists(select 1 from psp_chart_security.protected_indicator_grants g where g.indicator_id=e.indicator_id and g.user_id=e.user_id and g.status='pending')
+ returning jsonb_build_object('title',(select i.title from psp_chart_security.protected_indicators i where i.id=e.indicator_id),
+  'admins',(select coalesce(jsonb_agg(f.id),'[]') from public.profiles f where public.psp_profile_is_admin(f.id) and f.is_active)) into result;
+ return result;
 end $$;
 
 -- All administration goes through one function with one permission check at the top. It never returns a source.
@@ -155,8 +202,15 @@ begin
    'scripts',(select coalesce(jsonb_agg(jsonb_build_object('id',s.id,'name',s.name,'updated_at',s.updated_at,'changed',v.source is distinct from s.source,'indicator',x.id) order by s.updated_at desc),'[]') from public.psp_private_pine_scripts s left join psp_chart_security.protected_indicators x on x.script_id=s.id left join psp_chart_security.protected_indicator_versions v on v.indicator_id=x.id and v.revision=x.revision where s.user_id=me),
    'ready',exists(select 1 from psp_chart_security.protected_indicator_server));
  elsif p_action='members' then
-  return (select coalesce(jsonb_agg(jsonb_build_object('indicator',g.indicator_id,'user',g.user_id,'email',u.email,'name',f.full_name,'status',case when g.status='approved' and g.expires_at<=now() then 'expired' else g.status end,'requested_at',g.requested_at,'decided_at',g.decided_at,'expires_at',g.expires_at,'chart',exists(select 1 from psp_chart_security.chart_guest_access c where c.user_id=g.user_id and c.expires_at>now())) order by g.status='pending' desc,coalesce(g.requested_at,g.decided_at) desc),'[]')
+  return (select coalesce(jsonb_agg(jsonb_build_object('indicator',g.indicator_id,'user',g.user_id,'email',u.email,'name',f.full_name,'status',case when g.status='approved' and g.expires_at<=now() then 'expired' else g.status end,'requested_at',g.requested_at,'decided_at',g.decided_at,'expires_at',g.expires_at,'chart',exists(select 1 from psp_chart_security.chart_guest_access c where c.user_id=g.user_id and c.expires_at>now()),
+    'unread',g.status='pending' and exists(select 1 from psp_chart_security.protected_indicator_events e where e.action='requested' and e.indicator_id=g.indicator_id and e.user_id=g.user_id and e.id>coalesce((select s.event_id from psp_chart_security.protected_indicator_admin_seen s where s.admin_id=me),0))) order by g.status='pending' desc,coalesce(g.requested_at,g.decided_at) desc),'[]')
    from (select * from psp_chart_security.protected_indicator_grants q where i is null or q.indicator_id=i order by q.status='pending' desc,coalesce(q.requested_at,q.decided_at) desc limit 500) g join auth.users u on u.id=g.user_id left join public.profiles f on f.id=g.user_id);
+ elsif p_action='unread' then
+  return (select jsonb_build_object('pending',count(*),'unread',count(*) filter(where exists(select 1 from psp_chart_security.protected_indicator_events e where e.action='requested' and e.indicator_id=g.indicator_id and e.user_id=g.user_id and e.id>coalesce((select s.event_id from psp_chart_security.protected_indicator_admin_seen s where s.admin_id=me),0)))) from psp_chart_security.protected_indicator_grants g where g.status='pending');
+ elsif p_action='seen' then
+  insert into psp_chart_security.protected_indicator_admin_seen(admin_id,event_id) select me,coalesce(max(e.id),0) from psp_chart_security.protected_indicator_events e where e.action='requested'
+  on conflict(admin_id) do update set event_id=greatest(excluded.event_id,protected_indicator_admin_seen.event_id);
+  return jsonb_build_object('ok',true);
  elsif p_action='chart_members' then
   return (select coalesce(jsonb_agg(jsonb_build_object('user',c.user_id,'email',u.email,'name',f.full_name,'granted_at',c.granted_at,'expires_at',nullif(c.expires_at,'infinity'),'expired',c.expires_at<=now(),'managed',c.admin_managed) order by c.granted_at desc),'[]') from psp_chart_security.chart_guest_access c join auth.users u on u.id=c.user_id left join public.profiles f on f.id=c.user_id);
  elsif p_action='history' then
@@ -211,6 +265,9 @@ create function public.psp_protected_indicator_request_v1(p_indicator uuid) retu
 create function public.psp_protected_indicator_preferences_v1(p_indicator uuid,p_settings jsonb,p_on_chart boolean) returns boolean language sql set search_path to '' as $$ select psp_chart_security.protected_preferences(p_indicator,p_settings,p_on_chart) $$;
 create function public.psp_protected_indicator_source_v1(p_indicator uuid,p_revision integer,p_key text,p_manage boolean default false) returns jsonb language sql stable set search_path to '' as $$ select psp_chart_security.protected_indicator_source(p_indicator,p_revision,p_key,p_manage) $$;
 create function public.psp_indicator_admin_v1(p_action text,p jsonb default '{}') returns jsonb language sql set search_path to '' as $$ select psp_chart_security.indicator_admin(p_action,p) $$;
+create function public.psp_claim_indicator_request_notice_v1(p_notice uuid) returns jsonb language sql security definer set search_path to '' as $$ select psp_chart_security.claim_indicator_request_notice(p_notice) $$;
+revoke all on function psp_chart_security.claim_indicator_request_notice(uuid),public.psp_claim_indicator_request_notice_v1(uuid) from public,anon,authenticated;
+grant execute on function public.psp_claim_indicator_request_notice_v1(uuid) to service_role;
 do $$ declare f regprocedure; begin
  for f in select p.oid::regprocedure from pg_proc p join pg_namespace n on n.oid=p.pronamespace
   where (n.nspname='public' and p.proname in ('psp_protected_library_v1','psp_protected_indicator_request_v1','psp_protected_indicator_preferences_v1','psp_protected_indicator_source_v1','psp_indicator_admin_v1'))

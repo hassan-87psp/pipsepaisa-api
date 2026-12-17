@@ -11,6 +11,17 @@ export async function handle(request:Request,send:typeof fetch=fetch):Promise<Re
  if(!key||!base||!app||!pushKey)return reply(503,{error:"Background delivery is not configured"});
  const table=base+"/rest/v1/psp_chart_alert_events",headers={apikey:key,Authorization:"Bearer "+key,"Content-Type":"application/json"};
  const call=(url:string,options:RequestInit={})=>send(url,{...options,signal:AbortSignal.timeout(7000)});
+ // A new request for a premium indicator. The database hands each notice out once; the administrators come from the database, never from the request.
+ const body=await request.json().catch(()=>null),notice=body?.indicator_request;
+ if(notice!==undefined){
+  if(typeof notice!=="string"||!uuid.test(notice))return reply(400,{error:"Invalid notice"});
+  try{
+   const claimed=await call(base+"/rest/v1/rpc/psp_claim_indicator_request_notice_v1",{method:"POST",headers,body:JSON.stringify({p_notice:notice})}),row=claimed.ok?await claimed.json():null,admins=Array.isArray(row?.admins)?row.admins.filter((v:unknown)=>typeof v==="string"&&uuid.test(v)).slice(0,20):[];
+   if(!admins.length)return reply(200,{sent:0});
+   const push=await call("https://api.onesignal.com/notifications",{method:"POST",headers:{"Content-Type":"application/json",Authorization:"Key "+pushKey},body:JSON.stringify({app_id:app,target_channel:"push",include_aliases:{external_id:admins},idempotency_key:notice,headings:{en:"New indicator request"},contents:{en:"A member asks for access to "+String(row.title).slice(0,120)+"."},url:"https://pipsepaisa.com/admin/#indicator-requests"})});
+   return reply(push.ok?200:502,{sent:push.ok?1:0});
+  }catch{return reply(502,{error:"Notice delivery unavailable"});}
+ }
  let found:Response;
  try{found=await call(table+"?push_state=eq.queued&attempts=lt.6&queued_at=gte."+encodeURIComponent(new Date(Date.now()-86400000).toISOString())+"&select=id,user_id,kind,price,name,message,attempts&order=queued_at.asc,id.asc&limit=12",{headers});}catch{return reply(502,{error:"Alert queue unavailable"});}
  if(!found.ok)return reply(502,{error:"Alert queue unavailable"});
