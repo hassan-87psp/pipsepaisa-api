@@ -28,8 +28,7 @@ function database(){const db={chart:new Set(['owner','subscriber','other']),gran
  db.fetcher=async(url,o)=>{const sub=JSON.parse(Buffer.from(o.headers.Authorization.split('.')[1],'base64url')).sub,name=url.split('/').at(-1),body=JSON.parse(o.body??'{}'),ok=v=>({ok:true,status:200,json:async()=>v}),no=()=>({ok:false,status:403,json:async()=>({})});db.calls.push([name,sub]);
   const may=db.enabled&&(sub==='owner'||db.chart.has(sub)&&db.grants.get(sub)>Date.now());
   if(name==='user')return sub==='forged'?{ok:false,status:401,json:async()=>({})}:ok({id:sub,email_confirmed_at:'x'});if(name==='psp_private_chart_access_v1')return ok(db.chart.has(sub));
-  if(name==='psp_protected_indicators_v1')return ok(may?[{id:ID,title:'Edge'}]:[]);
-  if(name==='psp_protected_indicator_source_v1')return body.p_key===KEY&&may&&body.p_indicator===ID?ok({id:ID,title:'Edge',revision:db.revision,source:body.p_revision===db.revision?null:db.source}):no();throw Error(name);};return db;}
+  if(name==='psp_protected_indicator_source_v1')return body.p_key===KEY&&(body.p_manage?sub==='owner':may)&&body.p_indicator===ID?ok({id:ID,title:'Edge',revision:db.revision,source:body.p_revision===db.revision?null:db.source}):no();throw Error(name);};return db;}
 function setup({now=NOW,db=database(),rt=runtime,...options}={}){const t={now},clock=()=>t.now,web=provider(clock),service=createProtectedIndicators({...createProtectedSource({base:'https://db.test',apikey:'p',key:KEY,fetcher:db.fetcher}),runtime:rt,candles:createProtectedCandles({fetcher:web,clock}),clock,...options});
  const handler=access.createHandler({authorize:h=>access.verifyOwner(h,db.fetcher),protectedIndicators:service,workspace:()=>'<html>'});
  const call=async(sub,query,{origin=ORIGIN,mode='protected-indicator',extra={}}={})=>{const out={headers:{}},res={setHeader(k,v){out.headers[k]=v;},status(c){out.status=c;return res;},json(b){out.text=JSON.stringify(b);out.body=JSON.parse(out.text);res.writableEnded=true;return res;},end(){return res;},once(){},removeListener(){}};await handler({method:'POST',headers:{origin,...(sub?{authorization:token(sub)}:{})},body:{mode,query,...extra},once(){},removeListener(){}},res);return out;};
@@ -43,7 +42,7 @@ test('server candles follow the chart page exactly',async()=>{
   const expected=base?api.aggregateGoldNative(native,res,NOW).slice(-600):native,actual=await mine.candles('XAUUSD',res,600);assert.ok(actual.length>5,res);assert.deepEqual(JSON.parse(JSON.stringify(actual.map(read))),JSON.parse(JSON.stringify(expected.map(read))),res);}
 });
 test('owner and subscriber receive outputs, nobody receives the script',async()=>{
- const {call,db}=setup();for(const who of ['owner','subscriber']){const list=await call(who,{op:'list'});assert.deepEqual(list.body,{indicators:[{id:ID,title:'Edge'}]});const r=await call(who,RUN);assert.equal(r.status,200,r.text);clean(r.text);assert.match(r.headers['Cache-Control'],/no-store/);
+ const {call,db}=setup();for(const who of ['owner','subscriber']){const r=await call(who,RUN);assert.equal(r.status,200,r.text);clean(r.text);assert.match(r.headers['Cache-Control'],/no-store/);
   assert.deepEqual(Object.keys(r.body).sort(),['inputs','result','tag','title']);assert.deepEqual(r.body.inputs.map(i=>[i.title,i.type,i.def]),[['Length','int',5],['Show zones','bool',true]]);assert.ok(!('line' in r.body.inputs[0]));
   assert.deepEqual(Object.keys(r.body.result).sort(),['backgrounds','barColors','bars','behindChart','boxes','candles','fills','labels','linefills','lines','overlay','plots','polylines','precision','shapes','shortTitle','tables','times','title']);
   assert.equal(r.body.result.plots.length,1,'the hidden plot stays on the server');assert.ok(r.body.result.boxes.length>3);assert.match(r.body.result.tables[0].cells[0].text,/^Score \d+$/);}
@@ -51,16 +50,20 @@ test('owner and subscriber receive outputs, nobody receives the script',async()=
 });
 test('unauthorized account, visitor, forged token and direct manipulation are refused before any calculation',async()=>{
  const {call,db,service,web}=setup();await call('owner',RUN);const before=service.metrics().calculations,loads=web.calls.length;
- assert.deepEqual((await call('other',{op:'list'})).body,{indicators:[]});let r=await call('other',RUN);assert.equal(r.status,403);assert.deepEqual(r.body,{error:'Access denied'});
+ let r=await call('other',RUN);assert.equal(r.status,403);assert.deepEqual(r.body,{error:'Access denied'});
  r=await call(null,RUN);assert.equal(r.status,401);r=await call('forged',RUN);assert.equal(r.status,403);db.chart.delete('subscriber');r=await call('subscriber',RUN);assert.equal(r.status,403,'no chart permission');db.chart.add('subscriber');
  r=await call('subscriber',{...RUN,id:'22222222-2222-4222-8222-222222222222'});assert.equal(r.status,403,'unknown id looks the same as a forbidden one');assert.equal((await call('subscriber',RUN,{origin:'https://evil.test'})).status,403);assert.equal((await call('subscriber',RUN,{origin:''})).status,400);
- for(const bad of [{...RUN,source:'x'},{...RUN,bars:[]},{...RUN,symbol:'EURUSD'},{...RUN,resolution:'7'},{...RUN,resolution:'toString'},{...RUN,id:"1' or 1=1"},{...RUN,inputs:{secretLength:3}},{...RUN,inputs:{Length:{}}},{op:'describe',id:ID},{op:'source',id:ID},null,[]]){r=await call('subscriber',bad);assert.equal(r.status,400,JSON.stringify(bad));clean(r.text);}
+ for(const bad of [{...RUN,source:'x'},{...RUN,bars:[]},{...RUN,symbol:'EURUSD'},{...RUN,resolution:'7'},{...RUN,resolution:'toString'},{...RUN,id:"1' or 1=1"},{...RUN,inputs:{secretLength:3}},{...RUN,inputs:{Length:{}}},{op:'describe',id:ID},{op:'list'},{op:'check',id:ID,source:'x'},{op:'source',id:ID},null,[]]){r=await call('subscriber',bad);assert.equal(r.status,400,JSON.stringify(bad));clean(r.text);}
  r=await call('subscriber',RUN,{extra:{debug:true}});assert.equal(r.status,400);assert.equal(service.metrics().calculations,before);assert.equal(web.calls.length,loads);
  // The key of the server is required as well: the subscriber's own token cannot read the source from the database.
  const own=createProtectedSource({base:'https://db.test',apikey:'p',key:'guess',fetcher:db.fetcher});assert.equal(await own.source({credential:token('subscriber'),id:ID,revision:null}),null);
 });
 test('revocation, expiry and switching off apply to the next request although the result is cached',async()=>{
  const {call,db}=setup();assert.equal((await call('subscriber',RUN)).status,200);db.grants.delete('subscriber');assert.equal((await call('subscriber',RUN)).status,403);db.grants.set('subscriber',Date.now()-1);assert.equal((await call('subscriber',RUN)).status,403);db.grants.set('subscriber',Infinity);db.enabled=false;assert.equal((await call('subscriber',RUN)).status,403);
+});
+test('the check before switching on belongs to administrators and returns no script',async()=>{
+ const db=database();db.enabled=false;const {call,service}=setup({db});let r=await call('owner',{op:'check',id:ID});assert.deepEqual(r.body,{ok:true,revision:1,title:'Secret Edge',inputs:2});assert.equal((await call('owner',RUN)).status,403,'a disabled indicator is not calculated for anyone');
+ for(const who of ['subscriber','other'])assert.equal((await call(who,{op:'check',id:ID})).status,403);db.source=SOURCE+'\nplot(ta.unknownThing(close))';db.revision=2;r=await call('owner',{op:'check',id:ID});assert.equal(r.body.ok,false);assert.equal(r.body.line,16);assert.equal(service.metrics().calculations,0);
 });
 test('engine failures, loops and timeouts never describe the script',async()=>{
  const db=database();db.source=SOURCE+'\nsecretAverage.foo()';let x=setup({db}),r=await x.call('subscriber',RUN);assert.equal(r.status,503);clean(r.text);assert.ok(!/line|column|foo/i.test(r.text));
@@ -84,5 +87,5 @@ test('requests are shared, cancelled when nobody waits, and limited per account'
 });
 test('without the server key the feature does not exist',async()=>{
  const {default:handler}=await import('../api/private-chart.mjs');assert.equal(typeof handler,'function');const h=access.createHandler({authorize:async()=>true,workspace:()=>'<html>'}),send=async body=>{const out={},res={setHeader(){},status(c){out.status=c;return res;},json(b){out.body=b;return res;}};await h({method:'POST',headers:{origin:ORIGIN,authorization:token('a')},body},res);return out;};
- assert.equal((await send({mode:'protected-indicator',query:{op:'list'}})).status,503);assert.ok(!('protectedIndicators' in (await send({mode:'workspace',nonce:'n'.repeat(24)})).body));
+ assert.equal((await send({mode:'protected-indicator',query:{op:'run'}})).status,503);assert.ok(!('protectedIndicators' in (await send({mode:'workspace',nonce:'n'.repeat(24)})).body));
 });
