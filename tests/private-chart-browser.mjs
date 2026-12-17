@@ -3,6 +3,8 @@ import {chromium} from 'playwright';
 import {mkdir} from 'node:fs/promises';
 import {renderWorkspace} from '../api/private-chart.mjs';
 import access from '../lib/private-chart-access.cjs';
+// This test switches between provider symbols; the released chart offers Gold only.
+process.env.PSP_CHART_SYMBOLS='*';
 const {createHandler}=access;
 const nonce='fixture-owner-1234567890',origin='https://www.pipsepaisa.com';
 function response(){return{code:0,body:null,headers:{},setHeader(k,v){this.headers[k]=v},status(v){this.code=v;return this},json(v){this.body=v;return this},end(){return this}}}
