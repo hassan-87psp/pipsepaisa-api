@@ -89,3 +89,22 @@ test('without the server key the feature does not exist',async()=>{
  const {default:handler}=await import('../api/private-chart.mjs');assert.equal(typeof handler,'function');const h=access.createHandler({authorize:async()=>true,workspace:()=>'<html>'}),send=async body=>{const out={},res={setHeader(){},status(c){out.status=c;return res;},json(b){out.body=b;return res;}};await h({method:'POST',headers:{origin:ORIGIN,authorization:token('a')},body},res);return out;};
  assert.equal((await send({mode:'protected-indicator',query:{op:'run'}})).status,503);assert.ok(!('protectedIndicators' in (await send({mode:'workspace',nonce:'n'.repeat(24)})).body));
 });
+
+test('preview starts only after calculation; expiry is checked even for cached results',async()=>{
+ const db=database(),original=db.fetcher;
+ const page='4efbed30-774b-4507-8d91-3353284a9859',steps=[];let remaining=10000;
+ db.fetcher=async(url,o)=>{
+  if(!url.endsWith('/psp_premium_preview_source_v1'))return original(url,o);
+  const sub=JSON.parse(Buffer.from(o.headers.Authorization.split('.')[1],'base64url')).sub,b=JSON.parse(o.body);
+  steps.push([sub,b.p_finish]);
+  if(sub!=='other'||b.p_key!==KEY||b.p_page!==page||remaining===0&&b.p_finish)return {ok:false,status:403};
+  return {ok:true,status:200,json:async()=>b.p_finish?{id:ID,remainingMs:remaining}:{id:ID,revision:1,source:SOURCE,title:'Edge'}};
+ };
+ const {call}=setup({db});
+ let r=await call('other',{...RUN,previewPage:page});
+ assert.equal(r.status,200);assert.equal(r.body.previewRemainingMs,10000);assert.deepEqual(steps,[['other',false],['other',true]]);clean(r.text);
+ const tag=r.body.tag;remaining=0;
+ r=await call('other',{...RUN,previewPage:page,tag});assert.equal(r.status,403);assert.ok(!('result' in r.body));
+ steps.length=0;
+ r=await call('subscriber',{...RUN,previewPage:page});assert.equal(r.status,200);assert.ok(!('previewRemainingMs' in r.body));assert.deepEqual(steps,[]);
+});
