@@ -123,7 +123,7 @@ try{
  await f.locator('button[data-resolution="120"]').click();
  await f.locator('#displayed-timeframe[data-displayed-resolution="120"]').waitFor({timeout:45000});
  assert.equal(await f.locator('button[data-resolution="120"]').getAttribute('aria-pressed'),'true');
- assert.equal(await f.locator('.timeframes [data-resolution]').count(),14);
+ assert.equal(await f.locator('.timeframes [data-resolution]').count(),19);
  assert.equal(await f.locator('#capture-top').isVisible(),true);
  await f.locator('#capture-top').click();assert.match(await f.locator('#captured-chart').getAttribute('src'),/^data:image\/png;base64,/);await f.locator('#capture-dialog .dialog-close').click();
  await f.locator('#chart-type-open').click();assert.equal(await f.locator('[data-chart-type] svg').count(),9);
@@ -195,7 +195,7 @@ try{
   }
  }
  await page.setViewportSize({width:1440,height:900});if(await f.locator('body').getAttribute('data-theme')!=='light')await toggleTheme();
- console.log('PSP_COMPACT_WORKSPACE_ACCEPTANCE',JSON.stringify({visual,liveFavorites:14,styleIcons:9,directCapture:true,directReplay:true,archiveFixtureOnly:true}));
+ console.log('PSP_COMPACT_WORKSPACE_ACCEPTANCE',JSON.stringify({visual,liveFavorites:19,styleIcons:9,directCapture:true,directReplay:true,archiveFixtureOnly:true}));
 
  console.log('UNIFIED_BROWSER_FIXTURE_ACCEPTANCE',JSON.stringify({unifiedResults,realNativeHistory:true,controlledArchive:true,retainedIframe:true}));
  await f.locator('#record-mode').click();assert.match(await f.locator('body').getAttribute('class'),/recording/);await f.locator('#record-mode').click();await f.locator('#chart-fullscreen').click();await page.waitForFunction(()=>!!document.fullscreenElement);await f.locator('#chart-fullscreen').click();
