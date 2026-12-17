@@ -207,7 +207,7 @@ try{
  const projectTrade=row=>area.evaluate((_,points)=>points.map(p=>window.__fixtureChart.project(p)),row.points);
  for(const [kind,dir] of [['long-position',1],['short-position',-1]]){
   await f.locator('[data-tool-group="measure"]').click();await f.locator('[data-drawing="'+kind+'"]').click();
-  const box=await area.boundingBox(),mid=Math.round(box.height*.48);for(const p of [{x:400,y:mid},{x:650,y:mid-dir*70},{x:650,y:mid+dir*70}])await area.click({position:p});
+  const box=await area.boundingBox(),mid=Math.round(box.height*.48);await area.click({position:{x:400,y:mid}});
   await page.waitForFunction(kind=>window.fixtureRows.some(r=>r.kind===kind),kind);let trade=await readTrade(kind);assert.ok((trade.points[1].price-trade.points[0].price)*dir>0&&(trade.points[0].price-trade.points[2].price)*dir>0);
   for(const [index,dy] of [[1,-dir*20],[2,dir*15],[0,-dir*10]]){
    const before=trade,ps=await projectTrade(trade),x=(ps[0].x+ps[1].x)/2,y=ps[index].y;const bounds=await area.boundingBox();await page.mouse.move(bounds.x+x,bounds.y+y);await page.mouse.down();await page.mouse.move(bounds.x+x,bounds.y+y+dy,{steps:6});await page.mouse.up();
