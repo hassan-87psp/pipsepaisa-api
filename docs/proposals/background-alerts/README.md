@@ -1,19 +1,17 @@
-# Background price alerts (proposal, not applied)
+# Background price alerts — development candidate (not activated)
+Continues the original tested proposal using the existing XAUUSD M1 archive, pg_cron, pg_net and OneSignal. No schema/record changes or push requests have been made in production.
 
-Price alerts currently run only while the chart is open. This proposal evaluates them on the server.
+- Only owner-authorized XAUUSD price rules: crossing, above, below. Each account can manage up to 30 active alerts and 100 saved rules. All foreground price/drawing/indicator/Pine alerts remain separate; **no background Pine support**.
+- Gold archive job runs at minutes 2,7,12,…; evaluator runs at 3,8,13,… . Normally approximately six minutes from price observation, not a guaranteed maximum. Missing/delayed archive candles and push availability can increase latency. Complete minute OHLC cannot establish intraminute ordering; new rules skip the incomplete creation minute. Crossing uses a range or inter-candle gap; repeating above/below rearm after a confirmed close across the threshold. Each qualifying crossing candle can yield one occurrence.
+- Rule status, immutable history (latest 100 displayed), distinct occurrence UUID, queue retries and OneSignal idempotency. A push accepted by OneSignal is not proof a phone received it. A subscribed device registered under the user's existing external ID is required.
+- Original migration/rollback updated in place. New tables only, explicit column grants and RLS use the existing verified owner-session helper, no changes to candle storage. Rollback removes both new tables, schedule and evaluator; it intentionally removes alert records/history, not other project data. Queued events are bounded to six delivery attempts and one day.
+- Chart's authenticated parent accesses Supabase REST using the actual owner's session. The sandbox receives alert records, not tokens or service secrets. Missing schema or access is shown as unavailable; there is no silent conversion to a foreground rule.
 
-- Uses what already exists: the Gold archive in Supabase, `pg_cron`, `pg_net` and the OneSignal push service. No new subscription.
-- The archive receives one-minute candles every five minutes, so an alert arrives up to about six minutes after the price was reached.
-- Only Gold price alerts: crossing, above and below. Alerts based on drawings, indicators or Pine scripts keep running in the open chart.
-- `migration.sql` adds one table with row level security, one trigger, one evaluation function and one schedule. No existing table changes. `rollback.sql` removes exactly these objects.
-- `notify-chart-alert.ts` sends the push to the alert's own user through the existing external id.
+## Verification
+`tests/background-alerts-proposal.mjs` uses throwaway localhost PostgreSQL with simulated existing archive/cron/net and a transport fixture, never the project DB. `tests/background-alert-browser.mjs` runs the real renderer against a controlled owner/data bridge. The frontend `tests/background-alert-bridge.test.mjs` tests request scope and validation. These tests do not send real device pushes.
 
-## Tested
-
-`tests/background-alerts-proposal.mjs` runs the SQL, the access rules, the rollback and the push function on a throwaway local PostgreSQL 16. It refuses any host that is not local.
-
-## Needs the owner's approval
-
-1. Apply `migration.sql` to production.
-2. Create a new random secret, stored in the Supabase vault as `psp_chart_alert_hook_secret` and in the function settings as `PSP_CHART_ALERT_HOOK_SECRET`.
-3. Deploy the function, then connect the chart's alert dialog to the table (not built until 1 to 3 are approved).
+## Activation — explicitly needs owner's separate approval
+1. Verify deployment on an approved isolated Supabase environment or dedicated test device first; do not create a paid project. Check owner guard, Data API exposure, existing push subscription external ID mapping, and existing OneSignal plan.
+2. Configure a strong random secret in Vault as `psp_chart_alert_hook_secret` and in function settings as `PSP_CHART_ALERT_HOOK_SECRET`. Reuse existing OneSignal credentials, never expose them to chart or logs.
+3. Deploy the existing function at `supabase/functions/notify-chart-alert/index.ts` with JWT gateway verification disabled **for this hook only** (the secret is verified inside the handler). Keep public requests rejected. Do not use the service-role key in the browser.
+4. Apply this reviewed migration only after owner approval and backups; verify RLS/Data API exposure and job registration. Merge matching frontend/backend releases only with owner approval. Test a controlled rule on the owner's designated subscribed device, compare occurrence, OneSignal provider acknowledgement and device receipt, then remove the test rule. Roll back only with approval; unschedule and remove the new function as needed.
