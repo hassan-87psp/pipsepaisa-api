@@ -70,7 +70,7 @@ try{
  await f.locator('.drawing-note').filter({hasText:'Cloud saved'}).waitFor({state:'attached',timeout:30000});
  await f.locator('[data-drawing="rectangle"]').click();await area.click({position:{x:180,y:130}});await area.click({position:{x:320,y:240}});await page.waitForFunction(()=>window.fixtureRows.length===1);
  const saved=await page.evaluate(()=>window.fixtureRows);
- await f.locator('#indicators-open').click();await f.locator('[data-study="SMA"]').click();await f.locator('[data-study-section="chart"]').click();await f.locator('.indicator-row').waitFor();await f.locator('#indicator-dialog .dialog-close').click();
+ await f.locator('#indicators-open').click();if(process.env.PSP_BASELINE_WORKSPACE)await f.locator('#indicator-add').click();/* the accepted baseline has the former window */else{await f.locator('[data-study="SMA"]').click();await f.locator('[data-study-section="chart"]').click();}await f.locator('.indicator-row').waitFor();await f.locator('#indicator-dialog .dialog-close').click();
  await f.locator('#chart-theme').click();assert.equal(await f.locator('body').getAttribute('data-theme'),'dark');
  const cold=[];for(const entry of resolutions.slice(1)){const x=await change(...entry);cold.push({resolution:entry[0],...x});assert.deepEqual(await page.evaluate(()=>window.fixtureRows),saved);assert.equal(await f.locator('body').getAttribute('data-theme'),'dark');}
  await change(...resolutions[0]);const d1=await change(...resolutions[6]);assert.equal(d1.mode,'memory');
